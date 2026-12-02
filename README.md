@@ -12,8 +12,11 @@ Open `http://cdchanger.local/` on your phone (or the IP printed at boot)
 and use "Add to Home Screen" to make it open like an app.
 
 No original remote is needed. The command codes are built in: Pioneer CD
-address `0xA2`, decoded from the LIRC CU-PD089 and PD-F1007 files. See
-the design doc for the table.
+address `0xA2`. Nine independent sources agree on every button: LIRC files
+for the CU-PD038, 045, 052, 069 (a file-type changer remote), 085, 089
+and 096 remotes and the PD-F1007, plus the IRDB "Pioneer CD Jukebox"
+table. The default signal timing is the average of seven real Pioneer
+remotes. See the design doc for the table.
 
 Design: [docs/superpowers/specs/2026-12-01-pd-f507-phone-remote-design.md](docs/superpowers/specs/2026-12-01-pd-f507-phone-remote-design.md)
 
@@ -158,8 +161,8 @@ one process only and changes no system setting.
   that you're in CONTROL OUT.
 - **The player ignores a command**:
   1. Setup → *Send each command* → try 3.
-  2. Try the timing values the LIRC files use: header 8500/4200, bit 650,
-     0-gap 450, 1-gap 1450, end 650.
+  2. Try the textbook NEC timing instead of the Pioneer default: header
+     9000/4500, bit 560, 0-gap 560, 1-gap 1690, end 560.
   3. Use **Try any command** to step through command numbers and watch the
      player. When one works, **Edit** that button and enter the code.
 - **`cdchanger.local` doesn't open** on some Android phones: use the IP

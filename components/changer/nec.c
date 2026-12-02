@@ -1,6 +1,8 @@
 #include "nec.h"
 
-const nec_timing_t NEC_TIMING_DEFAULT = {9000, 4500, 560, 560, 1690, 560};
+/* Pioneer's own remotes: average of 7 LIRC captures (CU-PD038/045/052/
+ * 069/085/089/096), rounded. Textbook NEC is 9000,4500,560,560,1690,560. */
+const nec_timing_t NEC_TIMING_DEFAULT = {8560, 4200, 570, 490, 1550, 570};
 
 size_t nec_encode(const nec_timing_t *t, uint8_t addr, uint8_t cmd, uint16_t *out, size_t cap)
 {

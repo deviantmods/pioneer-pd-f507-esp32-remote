@@ -10,7 +10,7 @@ typedef struct {
     uint16_t hdr_mark, hdr_space, bit_mark, zero_space, one_space, trail_mark;
 } nec_timing_t;
 
-extern const nec_timing_t NEC_TIMING_DEFAULT; /* 9000,4500,560,560,1690,560 */
+extern const nec_timing_t NEC_TIMING_DEFAULT; /* 8560,4200,570,490,1550,570 (Pioneer remotes) */
 
 #define NEC_FRAME_LEN 67 /* 2 header + 64 bit durations + 1 trail mark */
 

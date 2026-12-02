@@ -166,7 +166,7 @@ added 0.5 mA is well within what they sink.
 - Frames are **generated** from (address, command): NEC layout = header
   mark + space, 8 address bits, 8 inverted address bits, 8 command bits,
   8 inverted command bits (each LSB-first), trailing mark.
-- Default timings (µs): header 9000/4500, bit mark 560, "0" space 560,
+- Default timings (µs): **revised in §10**. Originally header 9000/4500, bit mark 560, "0" space 560,
   "1" space 1690, trail mark 560. The LIRC files show Pioneer remotes
   running slightly faster (header ≈ 8500/4200); NEC receivers tolerate
   this, but all timings are settings, editable on the setup page.
@@ -340,3 +340,17 @@ firmware has a menuconfig choice, `CDC_SR_DRIVER`, which defaults to NPN:
 
 The ESP32 can be powered from the player's V+5V rail (IC21 PQ05RR12, on
 whenever the player is plugged in). Caveats are in the README.
+
+## 10. Addendum (2026-12-01): codes cross-checked, Pioneer timing
+
+The codes in §3.2 were checked against seven more sources: LIRC CU-PD038,
+CU-PD045, CU-PD052, CU-PD069 (a file-type changer remote with DISC SET,
+TRACK SET and DISC+), CU-PD085 and CU-PD096, plus the IRDB
+`codes/Pioneer/CD Jukebox/162,-1.csv` table. Every overlapping button
+matches, and every source uses address 0xA2. That makes nine sources in
+total. They are still unconfirmed on the PD-F507 itself.
+
+The default timing is now the average of the seven LIRC captures, rounded:
+header 8560/4200, bit mark 570, "0" space 490, "1" space 1550, trail mark
+570 (µs). Textbook NEC (9000/4500/560/560/1690/560) is still accepted by
+the decoder and can be set on the setup page.

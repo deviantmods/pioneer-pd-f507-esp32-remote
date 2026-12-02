@@ -147,9 +147,9 @@ TEST_CASE("sr_npn_mode_inverts_and_is_send_only", "[sr]")
     TEST_ASSERT_TRUE(got);
     TEST_ASSERT_GREATER_OR_EQUAL(33, ns);
     TEST_ASSERT_EQUAL(1, buf[0].level0); /* header mark drives the pin HIGH */
-    TEST_ASSERT_INT_WITHIN(300, 9000, buf[0].duration0);
+    TEST_ASSERT_INT_WITHIN(300, NEC_TIMING_DEFAULT.hdr_mark, buf[0].duration0);
     TEST_ASSERT_EQUAL(0, buf[0].level1);
-    TEST_ASSERT_INT_WITHIN(300, 4500, buf[0].duration1);
+    TEST_ASSERT_INT_WITHIN(300, NEC_TIMING_DEFAULT.hdr_space, buf[0].duration1);
     TEST_ASSERT_FALSE(heard); /* send-only: nothing is ever heard */
 }
 
