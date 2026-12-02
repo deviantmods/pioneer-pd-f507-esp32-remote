@@ -1,0 +1,10 @@
+.superpowers/
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+test/build/
+test/sdkconfig
+test/sdkconfig.old
+test/managed_components/
+__pycache__/
