@@ -99,6 +99,18 @@ try:
 
     st, _, _ = call("POST", "/api/restore", raw=b"{")
     check("restore bad json -> 400", st == 400, st)
+    for junk in (b"{}", b'{"foo":1}', b'{"version":2,"names":[]}'):
+        st, _, _ = call("POST", "/api/restore", raw=junk)
+        check(f"restore {junk.decode()} -> 400", st == 400, st)
+
+    # bad slot URLs must not leak memory
+    time.sleep(0.5)
+    heap0 = json.loads(call("GET", "/api/state")[1])["free_heap"]
+    for _ in range(30):
+        call("PUT", "/api/slot/abc", raw=b'{"name":"' + b"x" * 4000 + b'"}')
+    time.sleep(0.5)
+    heap1 = json.loads(call("GET", "/api/state")[1])["free_heap"]
+    check("no leak on bad slot URL (<8 KB drop over 30 requests)", heap0 - heap1 < 8192, f"{heap0} -> {heap1}")
     st, _, _ = call("POST", "/api/restore", raw=b"x" * 9000)
     check("oversized body -> 413", st == 413, st)
 finally:

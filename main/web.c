@@ -3,6 +3,7 @@
 #include "cJSON.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "control.h"
 #include "settings.h"
@@ -153,6 +154,7 @@ static esp_err_t h_state(httpd_req_t *req)
     cJSON_AddBoolToObject(o, "busy", control_busy());
     cJSON_AddStringToObject(o, "last_result", result_name(control_last_result()));
     cJSON_AddBoolToObject(o, "line_high", sr_line_level_high());
+    cJSON_AddNumberToObject(o, "free_heap", esp_get_free_heap_size());
 
     sr_heard_t f;
     sr_line_last_heard(&f);
@@ -210,7 +212,9 @@ static esp_err_t h_slot(httpd_req_t *req)
     char *end;
     long n = strtol(p, &end, 10);
     if (end == p || (*end && *end != '?')) {
-        read_body(req); /* drain */
+        char *body = read_body(req); /* drain; NULL means a response was already sent */
+        if (!body) return ESP_OK;
+        free(body);
         return send_error(req, HTTPD_400, "bad slot number");
     }
     cJSON *j = read_json(req);
@@ -250,17 +254,28 @@ static esp_err_t h_backup(httpd_req_t *req)
     return send_settings(req, true);
 }
 
-/* PUT /api/settings and POST /api/restore: same all-or-nothing update. */
-static esp_err_t h_settings_put(httpd_req_t *req)
+/* PUT /api/settings (partial update) and POST /api/restore (full replace
+ * from a version-1 backup). Both all-or-nothing. */
+static esp_err_t update_settings(httpd_req_t *req, bool full_restore)
 {
     char *body = read_body(req);
     if (!body) return ESP_OK;
     settings_t *s = settings_lock();
-    esp_err_t err = settings_from_json(body, s);
+    esp_err_t err = full_restore ? settings_restore_json(body, s) : settings_from_json(body, s);
     settings_unlock(err == ESP_OK);
     free(body);
-    if (err != ESP_OK) return send_error(req, HTTPD_400, "invalid settings");
+    if (err != ESP_OK) return send_error(req, HTTPD_400, full_restore ? "not a valid backup file" : "invalid settings");
     return send_json(req, "200 OK", "{\"ok\":true}");
+}
+
+static esp_err_t h_settings_put(httpd_req_t *req)
+{
+    return update_settings(req, false);
+}
+
+static esp_err_t h_restore(httpd_req_t *req)
+{
+    return update_settings(req, true);
 }
 
 esp_err_t web_start(void)
@@ -285,7 +300,7 @@ esp_err_t web_start(void)
         {.uri = "/api/settings", .method = HTTP_GET, .handler = h_settings_get},
         {.uri = "/api/settings", .method = HTTP_PUT, .handler = h_settings_put},
         {.uri = "/api/backup", .method = HTTP_GET, .handler = h_backup},
-        {.uri = "/api/restore", .method = HTTP_POST, .handler = h_settings_put},
+        {.uri = "/api/restore", .method = HTTP_POST, .handler = h_restore},
     };
     for (size_t i = 0; i < sizeof routes / sizeof routes[0]; i++) httpd_register_uri_handler(srv, &routes[i]);
     ESP_LOGI(TAG, "HTTP server started");

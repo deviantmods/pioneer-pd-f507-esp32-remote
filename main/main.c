@@ -34,11 +34,12 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
-static void wifi_start(void)
+/* Returns false when no Wi-Fi is configured (nothing network-related started). */
+static bool wifi_start(void)
 {
     if (strlen(CONFIG_CDC_WIFI_SSID) == 0) {
         ESP_LOGE(TAG, "No Wi-Fi configured: run tools/menuconfig.ps1 and set it under 'CD Changer'");
-        return;
+        return false;
     }
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -64,6 +65,7 @@ static void wifi_start(void)
     mdns_hostname_set(CDC_HOSTNAME);
     mdns_instance_name_set("CD Changer");
     mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
+    return true;
 }
 
 void app_main(void)
@@ -74,6 +76,6 @@ void app_main(void)
     ESP_ERROR_CHECK(sr_line_init(&sr));
     if (!sr_line_level_high()) ESP_LOGW(TAG, "SR line idle LOW - check wiring (sends will report busy)");
     ESP_ERROR_CHECK(control_init());
-    wifi_start();
-    ESP_ERROR_CHECK(web_start());
+    /* Without Wi-Fi the network stack isn't up, so the web server can't start. */
+    if (wifi_start()) ESP_ERROR_CHECK(web_start());
 }
