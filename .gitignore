@@ -8,3 +8,4 @@ test/sdkconfig
 test/sdkconfig.old
 test/managed_components/
 __pycache__/
+test/build-flash.log
