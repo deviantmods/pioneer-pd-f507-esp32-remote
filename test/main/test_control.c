@@ -117,3 +117,15 @@ TEST_CASE("control_raw_sends", "[control]")
     TEST_ASSERT_EQUAL_HEX8(0x77, f.cmd);
     test_drain_frames();
 }
+
+TEST_CASE("control_busy_reflects_job", "[control]")
+{
+    test_control_init();
+    wait_idle();
+    TEST_ASSERT_FALSE(control_busy());
+    TEST_ASSERT_EQUAL(ESP_OK, control_disc(12));
+    TEST_ASSERT_TRUE(control_busy());
+    vTaskDelay(pdMS_TO_TICKS(2000));
+    TEST_ASSERT_FALSE(control_busy());
+    test_drain_frames();
+}

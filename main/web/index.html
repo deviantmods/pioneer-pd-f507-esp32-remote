@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b1d22">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23d9a441'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%231b1d22'/%3E%3C/svg%3E">
+<title>CD Changer</title>
+<style>
+  :root {
+    --bg: #f4f2ee; --panel: #ffffff; --ink: #1b1d22; --muted: #6b6f78;
+    --line: #e2dfd8; --accent: #b7801f; --accent-ink: #ffffff; --bad: #b3261e; --ok: #2e7d32;
+    --tap: 48px; --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121317; --panel: #1b1d22; --ink: #ecebe8; --muted: #9a9ea8;
+            --line: #2c2f36; --accent: #d9a441; --accent-ink: #121317; --bad: #f2b8b5; --ok: #a5d6a7; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; flex: 1; }
+  #now { font-size: 14px; color: var(--muted); }
+  #now b { color: var(--ink); }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; min-height: var(--tap); min-width: var(--tap); border-radius: var(--radius); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .icon { font-size: 22px; }
+  main { padding: 8px 12px calc(100px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
+  ul.slots { list-style: none; margin: 0; padding: 0; }
+  .slot { display: flex; align-items: center; background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--radius); margin: 6px 0; overflow: hidden; }
+  .slot.current { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+  .slot .pick { flex: 1; display: flex; align-items: center; gap: 12px; text-align: left; padding: 8px 12px; border-radius: 0; }
+  .num { font-variant-numeric: tabular-nums; color: var(--muted); width: 2ch; text-align: right; font-weight: 600; }
+  .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name.empty { color: var(--muted); font-style: italic; }
+  .tag { font-size: 12px; color: var(--accent); white-space: nowrap; }
+  .slot input { flex: 1; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--accent);
+    border-radius: 8px; padding: 10px; margin: 6px 0 6px 12px; min-width: 0; }
+  .edit { color: var(--muted); }
+  .sent { animation: flash .8s ease-out; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 30%, transparent); } to { background: transparent; } }
+  nav.transport { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; justify-content: center; gap: 6px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
+  nav.transport button { flex: 1; max-width: 96px; min-height: 56px; font-size: 24px; background: var(--bg); }
+  nav.transport button.primary { background: var(--accent); color: var(--accent-ink); }
+  #toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px;
+    opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 3; max-width: 90vw; text-align: center; }
+  #toast.show { opacity: 1; }
+  /* setup view */
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin: 12px 0; }
+  section h2 { font-size: 15px; margin: 0 0 8px; }
+  section p.hint { color: var(--muted); font-size: 14px; margin: 4px 0 10px; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: 0; }
+  .row .k { flex: 1; font-weight: 600; }
+  .row code { font-size: 14px; color: var(--muted); }
+  .row code.ovr { color: var(--accent); }
+  .btn { background: var(--bg); border: 1px solid var(--line); padding: 0 12px; min-height: 40px; min-width: 40px; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  label.f { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+  label.f input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; width: 9em; }
+  label.f input.wide { width: 14em; }
+  .status { font-size: 14px; }
+  .good { color: var(--ok); } .badtext { color: var(--bad); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">CD Changer</h1>
+  <span id="now"></span>
+  <button id="toSetup" class="icon" aria-label="Setup" title="Setup">⚙</button>
+  <button id="toMain" class="icon" aria-label="Back to discs" title="Back" hidden>✕</button>
+</header>
+
+<main id="mainView">
+  <ul class="slots" id="slots"></ul>
+</main>
+
+<main id="setupView" hidden>
+  <section>
+    <h2>Connection to the player</h2>
+    <div class="status" id="lineStatus"></div>
+    <div class="status" id="heard"></div>
+  </section>
+
+  <section>
+    <h2>Buttons</h2>
+    <p class="hint">Test sends one command. If a button doesn't work, enter a different code as two hex bytes (address command), e.g. <code>A2 17</code>.</p>
+    <div id="keys"></div>
+  </section>
+
+  <section>
+    <h2>Try any command</h2>
+    <p class="hint">Step through command numbers and watch the player.</p>
+    <label class="f">Address (hex) <input id="rawAddr" value="A2" inputmode="text" autocomplete="off"></label>
+    <label class="f">Command <input id="rawCmd" type="number" min="0" max="255" value="0"></label>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn" id="rawPrev" aria-label="Previous command">◀</button>
+      <button class="btn primary" id="rawSend">Send</button>
+      <button class="btn" id="rawNext" aria-label="Next command">▶</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Disc selection</h2>
+    <p class="hint">Keys sent to choose a disc. <code>{digits}</code> becomes the slot number.</p>
+    <label class="f">Sequence <input id="tmpl" class="wide" autocomplete="off"></label>
+    <label class="f">Gap between keys (ms) <input id="gap" type="number" min="20" max="2000"></label>
+    <label class="f">Send each command (times) <input id="repeat" type="number" min="1" max="4"></label>
+    <label class="f">Number of slots <input id="count" type="number" min="1" max="50"></label>
+    <div style="text-align:right"><button class="btn primary" id="saveDisc">Save</button></div>
+  </section>
+
+  <section>
+    <h2>Signal timing (µs)</h2>
+    <p class="hint">Only change these if the player ignores every command.</p>
+    <div id="timing"></div>
+    <div style="text-align:right"><button class="btn primary" id="saveTiming">Save</button></div>
+  </section>
+
+  <section>
+    <h2>Backup</h2>
+    <p class="hint">Album names and settings in one file.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn" id="backup" href="/api/backup" download="cdchanger-backup.json" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit;border-radius:12px">Download backup</a>
+      <button class="btn" id="restoreBtn">Restore from file…</button>
+      <input type="file" id="restoreFile" accept="application/json,.json" hidden>
+    </div>
+  </section>
+</main>
+
+<nav class="transport" id="transport" aria-label="Playback">
+  <button data-key="PREV" aria-label="Previous track">⏮</button>
+  <button data-key="PLAY" class="primary" aria-label="Play">▶</button>
+  <button data-key="PAUSE" aria-label="Pause">❚❚</button>
+  <button data-key="STOP" aria-label="Stop">■</button>
+  <button data-key="NEXT" aria-label="Next track">⏭</button>
+</nav>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const KEYS = ["PLAY","PAUSE","STOP","NEXT","PREV","DISC_SET","TRACK_SET","DISC_PLUS","POWER","0","1","2","3","4","5","6","7","8","9"];
+const TIMING = [["hdr_mark","Header pulse"],["hdr_space","Header gap"],["bit_mark","Bit pulse"],
+                ["zero_space","0 gap"],["one_space","1 gap"],["trail_mark","End pulse"]];
+let state = null, settings = null, editing = null, toastTimer = 0;
+
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k in e) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  for (const kid of kids) e.append(kid);  // append() of a string inserts text, never HTML
+  return e;
+}
+const hex = (n) => n.toString(16).toUpperCase().padStart(2, "0");
+
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2500);
+}
+
+async function api(method, path, body) {
+  const opts = { method, headers: {} };
+  if (body !== undefined) {
+    opts.body = typeof body === "string" ? body : JSON.stringify(body);
+    opts.headers["Content-Type"] = "application/json";
+  }
+  let r;
+  try { r = await fetch(path, opts); }
+  catch { toast("Can't reach the changer"); throw new Error("network"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    toast(r.status === 409 ? "Busy, still sending the last command" : (data.error || "Error " + r.status));
+    throw new Error(data.error || r.status);
+  }
+  return data;
+}
+
+/* ---------- main view ---------- */
+function renderNow() {
+  const d = state ? state.last_disc : 0;
+  const now = $("now");
+  now.textContent = "";
+  if (d > 0) {
+    const nm = state.names[d - 1];
+    now.append("Disc ", el("b", {}, String(d)), nm ? " · " + nm : "", " (last selected)");
+  }
+}
+
+function renderSlots() {
+  if (!state || editing !== null) return;
+  const ul = $("slots");
+  ul.textContent = "";
+  state.names.forEach((name, i) => {
+    const slot = i + 1;
+    const nameEl = el("span", { class: "name" + (name ? "" : " empty") }, name || "(empty)");
+    const pick = el("button", { class: "pick", "aria-label": `Play disc ${slot}${name ? ", " + name : ""}`,
+      onclick: () => playDisc(slot, li) },
+      el("span", { class: "num" }, String(slot)), nameEl,
+      state.last_disc === slot ? el("span", { class: "tag" }, "last selected") : "");
+    const edit = el("button", { class: "edit icon", "aria-label": `Rename slot ${slot}`, title: "Rename",
+      onclick: () => startEdit(slot, li) }, "✎");
+    const li = el("li", { class: "slot" + (state.last_disc === slot ? " current" : "") }, pick, edit);
+    ul.append(li);
+  });
+}
+
+async function playDisc(slot, li) {
+  try {
+    await api("POST", "/api/disc", { slot });
+    li.classList.remove("sent"); void li.offsetWidth; li.classList.add("sent");
+    state.last_disc = slot;
+    renderNow(); renderSlots();
+  } catch {}
+}
+
+function startEdit(slot, li) {
+  editing = slot;
+  const old = state.names[slot - 1];
+  const input = el("input", { value: old, maxLength: 48, "aria-label": `Name for slot ${slot}`, enterKeyHint: "done" });
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    editing = null;
+    if (save && input.value !== old) {
+      try {
+        await api("PUT", "/api/slot/" + slot, { name: input.value });
+        state.names[slot - 1] = input.value;
+      } catch {}
+    }
+    renderNow(); renderSlots();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    else if (e.key === "Escape") finish(false);
+  });
+  input.addEventListener("blur", () => finish(true));
+  li.textContent = "";
+  li.append(el("span", { class: "num", style: "margin-left:12px" }, String(slot)), input);
+  input.focus();
+  input.select();
+}
+
+document.querySelectorAll("#transport button").forEach((b) =>
+  b.addEventListener("click", () => api("POST", "/api/key", { key: b.dataset.key }).catch(() => {})));
+
+/* ---------- setup view ---------- */
+function renderLine() {
+  if (!state) return;
+  const ls = $("lineStatus");
+  ls.textContent = "";
+  ls.append(state.line_high
+    ? el("span", { class: "good" }, "● Line idle (OK)")
+    : el("span", { class: "badtext" }, "● Line reads LOW: check the cable and level shifter"));
+  if (state.last_result === "busy") ls.append(el("div", { class: "badtext" }, "Last send failed: line busy or low"));
+  const h = state.heard, hd = $("heard");
+  hd.textContent = "";
+  if (!h.valid) hd.append("Last heard: nothing yet");
+  else hd.append("Last heard: ", h.is_nec ? `${hex(h.addr)} ${hex(h.cmd)}` : `${h.n} pulses (unknown format)`,
+                 ` · ${Math.round(h.age_ms / 1000)} s ago`);
+}
+
+function overridesFrom(codes, changeKey, change) {
+  const o = {};
+  for (const [k, c] of Object.entries(codes)) if (c.overridden) o[k] = { addr: c.addr, cmd: c.cmd };
+  if (changeKey) { if (change) o[changeKey] = change; else delete o[changeKey]; }
+  return o;
+}
+
+async function saveOverride(key, change) {
+  try {
+    await api("PUT", "/api/settings", { overrides: overridesFrom(state.codes, key, change) });
+    toast(change ? `${key} code saved` : `${key} reset`);
+    await refresh(true);
+  } catch {}
+}
+
+function renderKeys() {
+  const box = $("keys");
+  box.textContent = "";
+  for (const k of KEYS) {
+    const c = state.codes[k];
+    if (!c) continue;
+    const code = el("code", { class: c.overridden ? "ovr" : "" }, `${hex(c.addr)} ${hex(c.cmd)}`);
+    const row = el("div", { class: "row" }, el("span", { class: "k" }, k.replace("_", " ")), code);
+    row.append(
+      el("button", { class: "btn", onclick: () => api("POST", "/api/key", { key: k }).then(() => toast(k + " sent")).catch(() => {}) }, "Test"),
+      el("button", { class: "btn", onclick: () => {
+        const v = prompt(`Code for ${k} as "address command" in hex`, `${hex(c.addr)} ${hex(c.cmd)}`);
+        if (v === null) return;
+        const m = v.trim().match(/^([0-9a-f]{1,2})\s+([0-9a-f]{1,2})$/i);
+        if (!m) { toast('Use two hex bytes, e.g. "A2 17"'); return; }
+        saveOverride(k, { addr: parseInt(m[1], 16), cmd: parseInt(m[2], 16) });
+      } }, "Edit"));
+    if (c.overridden) row.append(el("button", { class: "btn", onclick: () => saveOverride(k, null) }, "Reset"));
+    box.append(row);
+  }
+}
+
+function renderSettings() {
+  $("tmpl").value = settings.disc_template;
+  $("gap").value = settings.key_gap_ms;
+  $("repeat").value = settings.repeat;
+  $("count").value = settings.slot_count;
+  const t = $("timing");
+  t.textContent = "";
+  for (const [k, label] of TIMING)
+    t.append(el("label", { class: "f" }, label, el("input", { type: "number", min: 100, max: 20000, id: "t_" + k, value: settings.timing[k] })));
+}
+
+async function saveSettings(patch, what) {
+  try { await api("PUT", "/api/settings", patch); toast(what + " saved"); await loadSettings(); await refresh(true); }
+  catch {}
+}
+$("saveDisc").onclick = () => saveSettings({
+  disc_template: $("tmpl").value.trim(), key_gap_ms: +$("gap").value, repeat: +$("repeat").value, slot_count: +$("count").value,
+}, "Disc selection");
+$("saveTiming").onclick = () => {
+  const timing = {};
+  for (const [k] of TIMING) timing[k] = +$("t_" + k).value;
+  saveSettings({ timing }, "Timing");
+};
+
+function rawCmd(delta) {
+  const c = $("rawCmd");
+  c.value = (((+c.value || 0) + delta) % 256 + 256) % 256;
+}
+$("rawPrev").onclick = () => rawCmd(-1);
+$("rawNext").onclick = () => rawCmd(1);
+$("rawSend").onclick = () => {
+  const addr = parseInt($("rawAddr").value, 16), cmd = +$("rawCmd").value;
+  if (!(addr >= 0 && addr <= 255) || !(cmd >= 0 && cmd <= 255)) { toast("Address 00–FF, command 0–255"); return; }
+  api("POST", "/api/raw", { addr, cmd }).then(() => toast(`Sent ${hex(addr)} ${hex(cmd)}`)).catch(() => {});
+};
+
+$("restoreBtn").onclick = () => $("restoreFile").click();
+$("restoreFile").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try {
+    await api("POST", "/api/restore", await f.text());
+    toast("Backup restored");
+    await loadSettings(); await refresh(true);
+  } catch {}
+};
+
+/* ---------- views & polling ---------- */
+function show(setup) {
+  $("mainView").hidden = setup;
+  $("setupView").hidden = !setup;
+  $("transport").hidden = setup;
+  $("toSetup").hidden = setup;
+  $("toMain").hidden = !setup;
+  $("title").textContent = setup ? "Setup" : "CD Changer";
+  if (setup) loadSettings().then(() => { renderKeys(); renderLine(); });
+  window.scrollTo(0, 0);
+}
+$("toSetup").onclick = () => { history.pushState({ setup: 1 }, ""); show(true); };
+$("toMain").onclick = () => history.back();
+window.addEventListener("popstate", () => show(false));
+
+async function loadSettings() {
+  settings = await api("GET", "/api/settings");
+  renderSettings();
+}
+
+async function refresh(force) {
+  if (!force && document.visibilityState !== "visible") return;
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    if (!r.ok) return;
+    state = await r.json();
+  } catch { return; }
+  renderNow();
+  renderSlots();
+  if (!$("setupView").hidden) { renderLine(); if (force) renderKeys(); }
+}
+setInterval(refresh, 2000);
+document.addEventListener("visibilitychange", () => refresh());
+refresh(true);
+</script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+"""Smoke-test every API route on a running cdchanger.
+
+Usage: python api_smoke.py HOST   (e.g. 192.168.1.50 or cdchanger.local)
+
+Takes a backup first and restores it at the end, so the device's real
+names and settings are left as they were.
+"""
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+
+HOST = sys.argv[1]
+BASE = f"http://{HOST}"
+failures = []
+
+
+def call(method, path, body=None, raw=None):
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    req = urllib.request.Request(BASE + path, data=data, method=method)
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, r.read().decode("utf-8"), dict(r.headers)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8"), dict(e.headers)
+
+
+def check(name, cond, detail=""):
+    print(("PASS " if cond else "FAIL ") + name + ("" if cond else f"  -- {detail}"))
+    if not cond:
+        failures.append(name)
+
+
+def wait_idle():
+    for _ in range(40):
+        st, body, _ = call("GET", "/api/state")
+        if st == 200 and not json.loads(body).get("busy"):
+            return
+        time.sleep(0.1)
+
+
+st, backup, hdr = call("GET", "/api/backup")
+check("backup 200", st == 200, st)
+check("backup is attachment", "attachment" in hdr.get("Content-Disposition", ""), hdr)
+original = backup
+
+try:
+    st, body, _ = call("GET", "/api/state")
+    state = json.loads(body)
+    check("state 200", st == 200, st)
+    check("state has 25 names", len(state["names"]) == state["slot_count"] == 25, state.get("slot_count"))
+    for k in ("last_disc", "line_high", "last_result", "heard", "codes", "busy"):
+        check(f"state has {k}", k in state, list(state))
+    check("PLAY code is A2/17", state["codes"]["PLAY"] == {"addr": 0xA2, "cmd": 0x17, "overridden": False},
+          state["codes"].get("PLAY"))
+
+    name = '<b>"Kind of Blue"</b> ✓'
+    st, body, _ = call("PUT", "/api/slot/3", {"name": name})
+    check("rename slot 3 200", st == 200, (st, body))
+    st, body, _ = call("GET", "/api/state")
+    check("name read back verbatim", json.loads(body)["names"][2] == name, json.loads(body)["names"][2])
+
+    st, _, _ = call("PUT", "/api/slot/26", {"name": "x"})
+    check("rename slot 26 -> 400", st == 400, st)
+    st, _, _ = call("PUT", "/api/slot/3", raw=b"{")
+    check("rename bad json -> 400", st == 400, st)
+
+    wait_idle()
+    for slot in (0, 26):
+        st, _, _ = call("POST", "/api/disc", {"slot": slot})
+        check(f"disc {slot} -> 400", st == 400, st)
+    st, _, _ = call("POST", "/api/key", {"key": "BOGUS"})
+    check("key BOGUS -> 400", st == 400, st)
+    st, _, _ = call("POST", "/api/raw", {"addr": 300, "cmd": 1})
+    check("raw addr 300 -> 400", st == 400, st)
+
+    wait_idle()
+    st1, _, _ = call("POST", "/api/disc", {"slot": 2})
+    st2, b2, _ = call("POST", "/api/disc", {"slot": 2})
+    check("first disc 202", st1 == 202, st1)
+    check("second disc 409 busy", st2 == 409 and "busy" in b2, (st2, b2))
+    wait_idle()
+    st, _, _ = call("POST", "/api/key", {"key": "PLAY"})
+    check("key PLAY 202", st == 202, st)
+    wait_idle()
+    st, _, _ = call("POST", "/api/raw", {"addr": 162, "cmd": 23})
+    check("raw 202", st == 202, st)
+    wait_idle()
+
+    st, _, _ = call("PUT", "/api/settings", {"repeat": 9})
+    check("settings repeat 9 -> 400", st == 400, st)
+    st, body, _ = call("GET", "/api/settings")
+    check("repeat still 2", json.loads(body)["repeat"] == 2, body[:80])
+    st, _, _ = call("PUT", "/api/settings", {"key_gap_ms": 200})
+    check("settings key_gap 200 -> 200", st == 200, st)
+
+    st, _, _ = call("POST", "/api/restore", raw=b"{")
+    check("restore bad json -> 400", st == 400, st)
+    st, _, _ = call("POST", "/api/restore", raw=b"x" * 9000)
+    check("oversized body -> 413", st == 413, st)
+finally:
+    st, _, _ = call("POST", "/api/restore", raw=original.encode())
+    check("restore original 200", st == 200, st)
+    st, body, _ = call("GET", "/api/backup")
+    check("backup round trip identical", json.loads(body) == json.loads(original))
+
+print(f"\n{len(failures)} failures")
+sys.exit(1 if failures else 0)

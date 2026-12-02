@@ -10,3 +10,4 @@ esp_err_t control_raw(uint8_t addr, uint8_t cmd);
 esp_err_t control_disc(int slot);      /* ESP_ERR_INVALID_ARG if slot outside 1..slot_count */
 int control_last_disc(void);           /* 0 = unknown */
 esp_err_t control_last_result(void);   /* ESP_OK / ESP_ERR_TIMEOUT of the latest finished job */
+bool control_busy(void);               /* a job is queued or running */

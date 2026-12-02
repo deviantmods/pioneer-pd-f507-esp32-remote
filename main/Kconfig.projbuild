@@ -1,0 +1,15 @@
+menu "CD Changer"
+
+    config CDC_WIFI_SSID
+        string "Wi-Fi network name (SSID)"
+        default ""
+        help
+            Home Wi-Fi network the ESP32 joins.
+
+    config CDC_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+        help
+            Password for that network. Stored only in sdkconfig (not tracked by git).
+
+endmenu

@@ -188,3 +188,11 @@ esp_err_t control_last_result(void)
 {
     return s_last_result;
 }
+
+bool control_busy(void)
+{
+    portENTER_CRITICAL(&s_mux);
+    bool b = s_busy;
+    portEXIT_CRITICAL(&s_mux);
+    return b;
+}
