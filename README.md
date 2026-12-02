@@ -19,6 +19,12 @@ and 096 remotes and the PD-F1007, plus the IRDB "Pioneer CD Jukebox"
 table. The default signal timing is the average of seven real Pioneer
 remotes. See the design doc for the table.
 
+**Confirmed on a real PD-F507 (2026-12-01):** power on/standby (it wakes
+the player from standby), play, pause, stop, next/previous track, and
+choosing a disc from the slot list. That was with the 2N5551 transistor
+wiring, the board powered from the player's V+5V rail, and the default
+Pioneer timing.
+
 Design: [docs/superpowers/specs/2026-12-01-pd-f507-phone-remote-design.md](docs/superpowers/specs/2026-12-01-pd-f507-phone-remote-design.md)
 
 ## Parts

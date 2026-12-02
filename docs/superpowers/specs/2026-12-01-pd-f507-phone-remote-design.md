@@ -354,3 +354,13 @@ The default timing is now the average of the seven LIRC captures, rounded:
 header 8560/4200, bit mark 570, "0" space 490, "1" space 1550, trail mark
 570 (µs). Textbook NEC (9000/4500/560/560/1690/560) is still accepted by
 the decoder and can be set on the setup page.
+
+## 11. Confirmed on the player (2026-12-01)
+
+On the owner's PD-F507, with 2N5551 transistor wiring (send-only mode),
+the ESP32 powered from the player's V+5V rail, and the default Pioneer
+timing (§10), every function works: POWER (including waking from
+standby), PLAY, PAUSE, STOP, NEXT, PREV and disc selection from the slot
+list. This confirms address 0xA2, the command table in §3.2, the NEC frame
+format, and the line polarity read from the schematic in §3.1 (idle high,
+active low).
