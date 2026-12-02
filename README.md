@@ -5,7 +5,8 @@ its rear **CONTROL OUT** jack. It serves a web page on your Wi-Fi with:
 
 - the 25 slots, each with an album name you can edit (✎);
 - tap a slot to load and play that disc;
-- ⏮ ▶ ❚❚ ■ ⏭ transport buttons;
+- ⏮ ▶ ❚❚ ■ ⏭ transport buttons, and a power button (top right) that
+  toggles the player between on and standby;
 - a setup screen to test each command, change codes, and back up names.
 
 Open `http://cdchanger.local/` on your phone (or the IP printed at boot)

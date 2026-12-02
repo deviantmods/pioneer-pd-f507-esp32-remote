@@ -1,9 +1,13 @@
 """Smoke-test every API route on a running cdchanger.
 
-Usage: python api_smoke.py HOST   (e.g. 192.168.1.50 or cdchanger.local)
+Usage: python api_smoke.py HOST [--no-send]   (e.g. cdchanger.local)
 
 Takes a backup first and restores it at the end, so the device's real
 names and settings are left as they were.
+
+Without --no-send it transmits real commands (disc 2, PLAY, a raw PLAY):
+if the board is wired to the player, the player will act on them. Use
+--no-send on a connected player. POWER is never sent.
 """
 import json
 import sys
@@ -12,6 +16,7 @@ import urllib.error
 import urllib.request
 
 HOST = sys.argv[1]
+SEND = "--no-send" not in sys.argv[2:]
 BASE = f"http://{HOST}"
 failures = []
 
@@ -56,6 +61,11 @@ try:
         check(f"state has {k}", k in state, list(state))
     check("PLAY code is A2/17", state["codes"]["PLAY"] == {"addr": 0xA2, "cmd": 0x17, "overridden": False},
           state["codes"].get("PLAY"))
+    check("POWER code is A2/1C", state["codes"]["POWER"] == {"addr": 0xA2, "cmd": 0x1C, "overridden": False},
+          state["codes"].get("POWER"))
+
+    st, page, _ = call("GET", "/")
+    check("page has a power button", st == 200 and 'id="power"' in page and 'sendKey("POWER")' in page, st)
 
     name = '<b>"Kind of Blue"</b> ✓'
     st, body, _ = call("PUT", "/api/slot/3", {"name": name})
@@ -77,18 +87,21 @@ try:
     st, _, _ = call("POST", "/api/raw", {"addr": 300, "cmd": 1})
     check("raw addr 300 -> 400", st == 400, st)
 
-    wait_idle()
-    st1, _, _ = call("POST", "/api/disc", {"slot": 2})
-    st2, b2, _ = call("POST", "/api/disc", {"slot": 2})
-    check("first disc 202", st1 == 202, st1)
-    check("second disc 409 busy", st2 == 409 and "busy" in b2, (st2, b2))
-    wait_idle()
-    st, _, _ = call("POST", "/api/key", {"key": "PLAY"})
-    check("key PLAY 202", st == 202, st)
-    wait_idle()
-    st, _, _ = call("POST", "/api/raw", {"addr": 162, "cmd": 23})
-    check("raw 202", st == 202, st)
-    wait_idle()
+    if SEND:
+        wait_idle()
+        st1, _, _ = call("POST", "/api/disc", {"slot": 2})
+        st2, b2, _ = call("POST", "/api/disc", {"slot": 2})
+        check("first disc 202", st1 == 202, st1)
+        check("second disc 409 busy", st2 == 409 and "busy" in b2, (st2, b2))
+        wait_idle()
+        st, _, _ = call("POST", "/api/key", {"key": "PLAY"})
+        check("key PLAY 202", st == 202, st)
+        wait_idle()
+        st, _, _ = call("POST", "/api/raw", {"addr": 162, "cmd": 23})
+        check("raw 202", st == 202, st)
+        wait_idle()
+    else:
+        print("SKIP sending commands (--no-send)")
 
     st, _, _ = call("PUT", "/api/settings", {"repeat": 9})
     check("settings repeat 9 -> 400", st == 400, st)
