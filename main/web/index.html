@@ -264,14 +264,18 @@ document.querySelectorAll("#transport button").forEach((b) =>
 /* ---------- setup view ---------- */
 function renderLine() {
   if (!state) return;
-  const ls = $("lineStatus");
+  const ls = $("lineStatus"), hd = $("heard");
   ls.textContent = "";
+  hd.textContent = "";
+  if (!state.can_listen) {
+    ls.append(el("span", {}, "Transistor wiring: the board sends commands but can't see the line, so it can't tell whether the player is connected. Use the Test buttons to check."));
+    return;
+  }
   ls.append(state.line_high
     ? el("span", { class: "good" }, "● Line idle (OK)")
     : el("span", { class: "badtext" }, "● Line reads LOW: check the cable and level shifter"));
   if (state.last_result === "busy") ls.append(el("div", { class: "badtext" }, "Last send failed: line busy or low"));
-  const h = state.heard, hd = $("heard");
-  hd.textContent = "";
+  const h = state.heard;
   if (!h.valid) hd.append("Last heard: nothing yet");
   else hd.append("Last heard: ", h.is_nec ? `${hex(h.addr)} ${hex(h.cmd)}` : `${h.n} pulses (unknown format)`,
                  ` · ${Math.round(h.age_ms / 1000)} s ago`);

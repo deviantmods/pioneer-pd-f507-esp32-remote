@@ -153,7 +153,9 @@ static esp_err_t h_state(httpd_req_t *req)
     cJSON_AddNumberToObject(o, "last_disc", control_last_disc());
     cJSON_AddBoolToObject(o, "busy", control_busy());
     cJSON_AddStringToObject(o, "last_result", result_name(control_last_result()));
-    cJSON_AddBoolToObject(o, "line_high", sr_line_level_high());
+    cJSON_AddBoolToObject(o, "can_listen", sr_line_can_listen());
+    if (sr_line_can_listen()) cJSON_AddBoolToObject(o, "line_high", sr_line_level_high());
+    else cJSON_AddNullToObject(o, "line_high"); /* transistor wiring: unknown */
     cJSON_AddNumberToObject(o, "free_heap", esp_get_free_heap_size());
 
     sr_heard_t f;

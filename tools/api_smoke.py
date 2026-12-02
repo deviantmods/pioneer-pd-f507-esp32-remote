@@ -52,7 +52,7 @@ try:
     state = json.loads(body)
     check("state 200", st == 200, st)
     check("state has 25 names", len(state["names"]) == state["slot_count"] == 25, state.get("slot_count"))
-    for k in ("last_disc", "line_high", "last_result", "heard", "codes", "busy"):
+    for k in ("last_disc", "line_high", "can_listen", "last_result", "heard", "codes", "busy"):
         check(f"state has {k}", k in state, list(state))
     check("PLAY code is A2/17", state["codes"]["PLAY"] == {"addr": 0xA2, "cmd": 0x17, "overridden": False},
           state["codes"].get("PLAY"))

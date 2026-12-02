@@ -323,3 +323,20 @@ has wiring and build steps; `partitions.csv` gives NVS enough room
   targets, works in light and dark mode).
 - Host-side unit tests for NEC frame generation, NEC decoding and template
   expansion (recommended; all are pure functions).
+
+## 9. Addendum (2026-12-01): NPN transistor wiring
+
+The owner is building with a 2N5551 and 1 kΩ instead of the BSS138. The
+firmware has a menuconfig choice, `CDC_SR_DRIVER`, which defaults to NPN:
+
+- RMT output inverted, so GPIO high turns the transistor on and pulls the
+  line low.
+- The pin is push-pull with a pull-down. Open-drain is explicitly cleared.
+- Send only: no RX, no listen-before-talk, no "last heard" and no remote
+  tracking (§5.3 and §5.5 apply to BSS138 wiring only). `/api/state`
+  reports `can_listen: false` and `line_high: null`.
+- The transistor can only sink, so the "never drive the line high"
+  constraint (§6) holds by construction.
+
+The ESP32 can be powered from the player's V+5V rail (IC21 PQ05RR12, on
+whenever the player is plugged in). Caveats are in the README.

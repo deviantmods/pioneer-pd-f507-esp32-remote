@@ -12,4 +12,23 @@ menu "CD Changer"
         help
             Password for that network. Stored only in sdkconfig (not tracked by git).
 
+    choice CDC_SR_DRIVER
+        prompt "Wiring to the CONTROL jack"
+        default CDC_SR_DRIVER_NPN
+        help
+            How GPIO 4 connects to the player's CONTROL line.
+
+        config CDC_SR_DRIVER_NPN
+            bool "NPN transistor, e.g. 2N5551 + 1k base resistor (send only)"
+            help
+                GPIO 4 -> 1k -> base, emitter -> GND, collector -> line.
+                The board can send but cannot see the line.
+
+        config CDC_SR_DRIVER_BSS138
+            bool "BSS138 level shifter (send and listen)"
+            help
+                Open-drain through a BSS138 module. Also lets the board
+                hear a remote and check the line before sending.
+    endchoice
+
 endmenu

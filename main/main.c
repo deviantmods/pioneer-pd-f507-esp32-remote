@@ -72,9 +72,13 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "cdchanger boot");
     ESP_ERROR_CHECK(settings_init());
-    sr_line_config_t sr = {.gpio = GPIO_SR, .ignore_own_tx = true, .internal_pullup = false};
+    sr_line_config_t sr = {.gpio = GPIO_SR, .ignore_own_tx = true, .internal_pullup = false,
+#ifdef CONFIG_CDC_SR_DRIVER_NPN
+                           .driver = SR_DRIVER_NPN,
+#endif
+    };
     ESP_ERROR_CHECK(sr_line_init(&sr));
-    if (!sr_line_level_high()) ESP_LOGW(TAG, "SR line idle LOW - check wiring (sends will report busy)");
+    if (sr_line_can_listen() && !sr_line_level_high()) ESP_LOGW(TAG, "SR line idle LOW - check wiring (sends will report busy)");
     ESP_ERROR_CHECK(control_init());
     /* Without Wi-Fi the network stack isn't up, so the web server can't start. */
     if (wifi_start()) ESP_ERROR_CHECK(web_start());
