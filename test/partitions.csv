@@ -1,0 +1,6 @@
+# Test app layout: kept clear of the product's NVS (0x9000-0x18FFF) and
+# app (0x20000-0x1FFFFF), so running tests never touches saved album names.
+# Name,   Type, SubType, Offset,   Size
+factory,  app,  factory, 0x200000, 0x1C0000,
+nvs,      data, nvs,     0x3E0000, 0x10000,
+phy_init, data, phy,     0x3F0000, 0x1000,
