@@ -161,3 +161,50 @@ TEST_CASE("settings_nvs_persist", "[settings]")
     TEST_ASSERT_EQUAL_STRING("Blue Train", s->names[2]);
     settings_unlock(false);
 }
+
+TEST_CASE("settings_restore_rejects_non_backup", "[settings]")
+{
+    const char *bad[] = {"{}", "{\"foo\":1}", "{\"version\":2,\"names\":[]}", "{\"names\":[\"a\"]}",
+                         "{\"version\":1}", "{\"version\":1,\"names\":[],\"repeat\":9}"};
+    settings_t *s = malloc(sizeof *s), *before = malloc(sizeof *before);
+    settings_defaults(s);
+    settings_set_name(s, 1, "keep");
+    memcpy(before, s, sizeof *s);
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_ARG, settings_restore_json(bad[i], s), bad[i]);
+        TEST_ASSERT_EQUAL_MEMORY_MESSAGE(before, s, sizeof *s, bad[i]);
+    }
+    free(s);
+    free(before);
+}
+
+TEST_CASE("settings_restore_replaces_fully", "[settings]")
+{
+    settings_t *s = malloc(sizeof *s);
+    settings_defaults(s);
+    settings_set_name(s, 1, "old one");
+    settings_set_name(s, 9, "old nine");
+    s->repeat = 3;
+    s->override[CK_PLAY] = (0xA2 << 8) | 0x55;
+    TEST_ASSERT_EQUAL(ESP_OK, settings_restore_json("{\"version\":1,\"names\":[\"new one\"]}", s));
+    TEST_ASSERT_EQUAL_STRING("new one", s->names[0]);
+    TEST_ASSERT_EQUAL_STRING("", s->names[8]);
+    TEST_ASSERT_EQUAL(2, s->repeat);
+    TEST_ASSERT_EQUAL_HEX16(OVERRIDE_NONE, s->override[CK_PLAY]);
+    free(s);
+}
+
+TEST_CASE("settings_restore_accepts_own_backup", "[settings]")
+{
+    settings_t *s = malloc(sizeof *s), *t = malloc(sizeof *t);
+    settings_defaults(s);
+    settings_set_name(s, 4, "Abbey Road");
+    s->key_gap_ms = 300;
+    char *j = settings_to_json(s);
+    settings_defaults(t);
+    TEST_ASSERT_EQUAL(ESP_OK, settings_restore_json(j, t));
+    TEST_ASSERT_EQUAL_MEMORY(s, t, sizeof *s);
+    free(j);
+    free(s);
+    free(t);
+}

@@ -35,6 +35,11 @@ char *settings_to_json(const settings_t *s);
  * ESP_ERR_INVALID_ARG is returned. */
 esp_err_t settings_from_json(const char *json, settings_t *s);
 
+/* Full restore from a backup file: requires "version":1 and a "names"
+ * array; applied onto defaults (fields absent from the file are reset).
+ * All-or-nothing like settings_from_json. */
+esp_err_t settings_restore_json(const char *json, settings_t *s);
+
 /* NVS-backed global instance. */
 esp_err_t settings_init(void);     /* nvs_flash_init (erase+retry if needed), load or defaults, mutex */
 esp_err_t settings_reload(void);   /* re-read from NVS (tests) */

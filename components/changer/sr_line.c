@@ -125,6 +125,10 @@ esp_err_t sr_line_init(const sr_line_config_t *cfg)
         .trans_queue_depth = 4,
         .flags.init_level = 1,
     };
+    /* Open-drain before the TX channel claims the pin, so it is never a
+     * push-pull output driving high, not even during init. Re-applied
+     * after rmt_enable below. */
+    gpio_od_enable(cfg->gpio);
     esp_err_t err = rmt_new_tx_channel(&txc, &s_tx);
     if (err != ESP_OK) return err;
 

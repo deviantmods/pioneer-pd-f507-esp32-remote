@@ -187,6 +187,25 @@ esp_err_t settings_from_json(const char *json, settings_t *s)
     return ok ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
 
+esp_err_t settings_restore_json(const char *json, settings_t *s)
+{
+    cJSON *root = cJSON_Parse(json);
+    if (!root) return ESP_ERR_INVALID_ARG;
+    const cJSON *ver = cJSON_GetObjectItemCaseSensitive(root, "version");
+    const cJSON *names = cJSON_GetObjectItemCaseSensitive(root, "names");
+    bool is_backup = cJSON_IsNumber(ver) && ver->valuedouble == 1 && cJSON_IsArray(names);
+    settings_t *tmp = is_backup ? malloc(sizeof *tmp) : NULL;
+    bool ok = false;
+    if (tmp) {
+        settings_defaults(tmp); /* full replace: anything absent goes back to default */
+        ok = apply_json(root, tmp);
+        if (ok) memcpy(s, tmp, sizeof *s);
+        free(tmp);
+    }
+    cJSON_Delete(root);
+    return ok ? ESP_OK : ESP_ERR_INVALID_ARG;
+}
+
 static esp_err_t load_locked(void)
 {
     settings_defaults(&g_settings);
