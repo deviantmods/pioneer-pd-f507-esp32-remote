@@ -1,3 +1,3 @@
-idf_component_register(SRCS "nec.c" "keys.c" "settings.c"
+idf_component_register(SRCS "nec.c" "keys.c" "settings.c" "sr_line.c"
                        INCLUDE_DIRS "include"
-                       REQUIRES nvs_flash freertos espressif__cjson)
+                       REQUIRES nvs_flash freertos espressif__cjson esp_driver_rmt esp_driver_gpio esp_timer)
