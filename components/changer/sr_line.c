@@ -24,6 +24,9 @@
 static const char *TAG = "sr_line";
 
 static int s_gpio = -1;
+static sr_driver_t s_driver;
+static TaskHandle_t s_rx_task;
+#define RX_TASK_STOP ((size_t)-1)
 static rmt_channel_handle_t s_tx, s_rx;
 static rmt_encoder_handle_t s_copy;
 static rmt_symbol_word_t s_rx_buf[MEM_SYMBOLS];
@@ -86,6 +89,10 @@ static void rx_task(void *arg)
     for (;;) {
         size_t ns;
         xQueueReceive(s_rx_evt, &ns, portMAX_DELAY);
+        if (ns == RX_TASK_STOP) {
+            s_rx_task = NULL;
+            vTaskDelete(NULL);
+        }
         if (ns > MEM_SYMBOLS) ns = MEM_SYMBOLS;
         memcpy(copy, s_rx_buf, ns * sizeof copy[0]);
         rmt_receive(s_rx, s_rx_buf, sizeof s_rx_buf, &RX_CFG);
@@ -117,6 +124,9 @@ esp_err_t sr_line_init(const sr_line_config_t *cfg)
     s_frames = xQueueCreate(8, sizeof(sr_heard_t));
     s_tx_lock = xSemaphoreCreateMutex();
 
+    s_driver = cfg->driver;
+    bool npn = s_driver == SR_DRIVER_NPN;
+
     rmt_tx_channel_config_t txc = {
         .gpio_num = cfg->gpio,
         .clk_src = RMT_CLK_SRC_DEFAULT,
@@ -124,13 +134,35 @@ esp_err_t sr_line_init(const sr_line_config_t *cfg)
         .mem_block_symbols = MEM_SYMBOLS,
         .trans_queue_depth = 4,
         .flags.init_level = 1,
+        /* NPN: pin HIGH turns the transistor on and pulls the line low, so
+         * the RMT signal (mark = 0, idle = 1) is inverted at the pad. */
+        .flags.invert_out = npn,
     };
-    /* Open-drain before the TX channel claims the pin, so it is never a
-     * push-pull output driving high, not even during init. Re-applied
-     * after rmt_enable below. */
-    gpio_od_enable(cfg->gpio);
+    /* Open-drain: set before the TX channel claims the pin, so it is never
+     * a push-pull output driving high, not even during init. Re-applied
+     * after rmt_enable below. NPN: the pin must drive the base push-pull;
+     * the transistor itself can only ever pull the line low. */
+    if (npn) {
+        /* Explicitly push-pull: the pad may still be open-drain from an
+         * earlier configuration (gpio_reset_pin does not clear it), which
+         * would make "high" merely release the base. Pull-down keeps the
+         * transistor off while the ESP32 resets. */
+        gpio_od_disable(cfg->gpio);
+        gpio_set_pull_mode(cfg->gpio, GPIO_PULLDOWN_ONLY);
+    } else {
+        gpio_od_enable(cfg->gpio);
+    }
     esp_err_t err = rmt_new_tx_channel(&txc, &s_tx);
     if (err != ESP_OK) return err;
+
+    rmt_copy_encoder_config_t cc = {};
+    if ((err = rmt_new_copy_encoder(&cc, &s_copy)) != ESP_OK) return err;
+    if ((err = rmt_enable(s_tx)) != ESP_OK) return err;
+
+    if (npn) {
+        ESP_LOGI(TAG, "SR line on GPIO %d via NPN transistor (send only)", cfg->gpio);
+        return ESP_OK;
+    }
 
     rmt_rx_channel_config_t rxc = {
         .gpio_num = cfg->gpio,
@@ -143,10 +175,6 @@ esp_err_t sr_line_init(const sr_line_config_t *cfg)
     rmt_rx_event_callbacks_t cbs = {.on_recv_done = on_rx_done};
     if ((err = rmt_rx_register_event_callbacks(s_rx, &cbs, NULL)) != ESP_OK) return err;
 
-    rmt_copy_encoder_config_t cc = {};
-    if ((err = rmt_new_copy_encoder(&cc, &s_copy)) != ESP_OK) return err;
-
-    if ((err = rmt_enable(s_tx)) != ESP_OK) return err;
     if ((err = rmt_enable(s_rx)) != ESP_OK) return err;
 
     /* Never drive the line high: open-drain, and keep the input path on. */
@@ -155,16 +183,61 @@ esp_err_t sr_line_init(const sr_line_config_t *cfg)
     gpio_set_pull_mode(cfg->gpio, cfg->internal_pullup ? GPIO_PULLUP_ONLY : GPIO_FLOATING);
 
     s_last_edge_us = esp_timer_get_time();
-    err = gpio_install_isr_service(0);
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
+    static bool isr_service_installed;
+    if (!isr_service_installed) {
+        err = gpio_install_isr_service(0);
+        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
+        isr_service_installed = true;
+    }
     gpio_set_intr_type(cfg->gpio, GPIO_INTR_ANYEDGE);
     if ((err = gpio_isr_handler_add(cfg->gpio, on_edge, NULL)) != ESP_OK) return err;
     gpio_intr_enable(cfg->gpio);
 
-    xTaskCreate(rx_task, "sr_rx", 4096, NULL, 10, NULL);
+    xTaskCreate(rx_task, "sr_rx", 4096, NULL, 10, &s_rx_task);
     if ((err = rmt_receive(s_rx, s_rx_buf, sizeof s_rx_buf, &RX_CFG)) != ESP_OK) return err;
     ESP_LOGI(TAG, "SR line on GPIO %d, idle %s", cfg->gpio, sr_line_level_high() ? "HIGH" : "LOW");
     return ESP_OK;
+}
+
+esp_err_t sr_line_deinit(void)
+{
+    if (!s_tx) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(s_tx_lock, portMAX_DELAY); /* no send in progress */
+    if (s_rx) {
+        gpio_intr_disable(s_gpio);
+        gpio_isr_handler_remove(s_gpio);
+        rmt_disable(s_rx);
+        rmt_del_channel(s_rx);
+        s_rx = NULL;
+        size_t stop = RX_TASK_STOP;
+        xQueueSend(s_rx_evt, &stop, portMAX_DELAY);
+        while (s_rx_task) vTaskDelay(1);
+    }
+    rmt_disable(s_tx);
+    rmt_del_channel(s_tx);
+    s_tx = NULL;
+    rmt_del_encoder(s_copy);
+    s_copy = NULL;
+    gpio_od_disable(s_gpio);
+    gpio_reset_pin(s_gpio);
+    vQueueDelete(s_rx_evt);
+    vQueueDelete(s_frames);
+    SemaphoreHandle_t lock = s_tx_lock;
+    s_rx_evt = NULL;
+    s_frames = NULL;
+    s_tx_lock = NULL;
+    xSemaphoreGive(lock);
+    vSemaphoreDelete(lock);
+    portENTER_CRITICAL(&s_mux);
+    memset(&s_last, 0, sizeof s_last);
+    portEXIT_CRITICAL(&s_mux);
+    s_gpio = -1;
+    return ESP_OK;
+}
+
+bool sr_line_can_listen(void)
+{
+    return s_driver != SR_DRIVER_NPN;
 }
 
 /* Wait until the line has been high with no edges for 50 ms. */
@@ -194,7 +267,7 @@ esp_err_t sr_line_send(const uint16_t *dur, size_t n, int repeat, uint32_t repea
     rmt_transmit_config_t tc = {.loop_count = 0, .flags.eot_level = 1};
 
     xSemaphoreTake(s_tx_lock, portMAX_DELAY);
-    esp_err_t err = listen_before_talk();
+    esp_err_t err = sr_line_can_listen() ? listen_before_talk() : ESP_OK;
     if (err == ESP_OK) {
         s_own_until_us = INT64_MAX;
         for (int r = 0; r < repeat && err == ESP_OK; r++) {
@@ -227,6 +300,7 @@ void sr_line_set_frame_cb(sr_frame_cb_t cb)
 
 bool sr_line_level_high(void)
 {
+    if (!sr_line_can_listen()) return true; /* can't sense the line: assume idle */
     return gpio_get_level(s_gpio) == 1;
 }
 
