@@ -22,8 +22,7 @@ remotes. See the design doc for the table.
 **Confirmed on a real PD-F507 (2026-12-01):** power on/standby (it wakes
 the player from standby), play, pause, stop, next/previous track, and
 choosing a disc from the slot list. That was with the 2N5551 transistor
-wiring, the board powered from the player's V+5V rail, and the default
-Pioneer timing.
+wiring and the default Pioneer timing.
 
 Design: [docs/superpowers/specs/2026-12-01-pd-f507-phone-remote-design.md](docs/superpowers/specs/2026-12-01-pd-f507-phone-remote-design.md)
 
