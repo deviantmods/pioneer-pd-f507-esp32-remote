@@ -150,7 +150,7 @@ const $ = (id) => document.getElementById(id);
 const KEYS = ["PLAY","PAUSE","STOP","NEXT","PREV","DISC_SET","TRACK_SET","DISC_PLUS","POWER","0","1","2","3","4","5","6","7","8","9"];
 const TIMING = [["hdr_mark","Header pulse"],["hdr_space","Header gap"],["bit_mark","Bit pulse"],
                 ["zero_space","0 gap"],["one_space","1 gap"],["trail_mark","End pulse"]];
-let state = null, settings = null, editing = null, toastTimer = 0;
+let state = null, settings = null, editing = null, toastTimer = 0, awaitingResult = false;
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -222,6 +222,7 @@ function renderSlots() {
 async function playDisc(slot, li) {
   try {
     await api("POST", "/api/disc", { slot });
+    awaitingResult = true;
     li.classList.remove("sent"); void li.offsetWidth; li.classList.add("sent");
     state.last_disc = slot;
     renderNow(); renderSlots();
@@ -257,7 +258,8 @@ function startEdit(slot, li) {
 }
 
 document.querySelectorAll("#transport button").forEach((b) =>
-  b.addEventListener("click", () => api("POST", "/api/key", { key: b.dataset.key }).catch(() => {})));
+  b.addEventListener("click", () => api("POST", "/api/key", { key: b.dataset.key })
+    .then(() => { awaitingResult = true; setTimeout(() => refresh(true), 1300); }).catch(() => {})));
 
 /* ---------- setup view ---------- */
 function renderLine() {
@@ -387,6 +389,10 @@ async function refresh(force) {
     if (!r.ok) return;
     state = await r.json();
   } catch { return; }
+  if (awaitingResult && !state.busy) {
+    awaitingResult = false;
+    if (state.last_result === "busy") toast("Not sent: the line to the player is busy or disconnected");
+  }
   renderNow();
   renderSlots();
   if (!$("setupView").hidden) { renderLine(); if (force) renderKeys(); }
