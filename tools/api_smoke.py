@@ -64,6 +64,25 @@ try:
     check("POWER code is A2/1C", state["codes"]["POWER"] == {"addr": 0xA2, "cmd": 0x1C, "overridden": False},
           state["codes"].get("POWER"))
 
+    st, body, _ = call("GET", "/api/info")
+    info = json.loads(body) if st == 200 else {}
+    check("info 200 with version and slot", st == 200 and info.get("version") and info.get("slot", "").startswith("ota_"), body[:120])
+    st, body, _ = call("GET", "/api/log")
+    check("log 200 and not empty", st == 200 and "cdchanger boot" in body, (st, body[:80]))
+    st, _, _ = call("POST", "/api/ota", raw=b"x" * 64)
+    check("ota without X-Confirm -> 400", st == 400, st)
+    req = urllib.request.Request(BASE + "/api/ota", data=bytes([0xE9]) + bytes(4095), method="POST",
+                                 headers={"X-Confirm": "update", "Content-Type": "application/octet-stream"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            ota_st, ota_body = r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        ota_st, ota_body = e.code, e.read().decode()
+    check("ota with a non-firmware file -> 400", ota_st == 400 and "firmware" in ota_body, (ota_st, ota_body))
+    st, body, _ = call("GET", "/api/info")
+    check("still running the same firmware after the rejected update",
+          st == 200 and json.loads(body).get("slot") == info.get("slot"), body[:120])
+
     st, page, _ = call("GET", "/")
     check("page has a power button", st == 200 and 'id="power"' in page and 'sendKey("POWER")' in page, st)
 

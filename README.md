@@ -7,10 +7,13 @@ its rear **CONTROL OUT** jack. It serves a web page on your Wi-Fi with:
 - tap a slot to load and play that disc;
 - ⏮ ▶ ❚❚ ■ ⏭ transport buttons, and a power button (top right) that
   toggles the player between on and standby;
-- a setup screen to test each command, change codes, and back up names.
+- a setup screen to test each command, change codes, back up names,
+  update the firmware over Wi-Fi, and read the board's recent log.
 
-Open `http://cdchanger.local/` on your phone (or the IP printed at boot)
+Open **`http://10.0.0.193/`** on your phone (a fixed address, see below)
 and use "Add to Home Screen" to make it open like an app.
+`http://cdchanger.local/` also works on computers and iPhones, but many
+Android phones can't open `.local` names.
 
 No original remote is needed. The command codes are built in: Pioneer CD
 address `0xA2`. Nine independent sources agree on every button: LIRC files
@@ -133,13 +136,59 @@ one process only and changes no system setting.
    powershell -ExecutionPolicy Bypass -File tools\flash.ps1
    ```
 
-3. Find its address in the boot log:
+3. Check it in the boot log (USB):
 
    ```powershell
    C:\Espressif\tools\python\v6.1\venv\Scripts\python.exe tools\boot_log.py COM11 15
    ```
 
-   Look for `got ip: … -> http://x.x.x.x/ or http://cdchanger.local/`.
+   Look for `fixed IP 10.0.0.193` and `got ip: 10.0.0.193`.
+
+USB is only needed for the first install, or if the board ever stops
+reaching Wi-Fi. After that, use the over-the-air update below.
+
+### Fixed address
+
+The board uses **10.0.0.193** (gateway 10.0.0.1, netmask 255.255.255.0)
+instead of asking the router, so the page is always at the same address.
+Change it in menuconfig under **CD Changer → Use a fixed IP address**, or
+turn it off there to use DHCP. Your router may still hand 10.0.0.193 to
+another device one day. To prevent that, also reserve the address in the
+router, or pick one outside the router's DHCP range.
+
+### Updating over Wi-Fi (no USB)
+
+Build and install in one step from the PC:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\ota.ps1
+```
+
+Or upload `build\cdchanger.bin` from Setup → **Firmware → Update
+firmware…** on the phone or PC.
+
+- The board has two firmware slots (`ota_0` and `ota_1`). An update is
+  written to the slot not in use, checked, and then the board restarts
+  into it. It takes about 15 seconds.
+- **Automatic rollback:** a new version has 90 seconds to get onto Wi-Fi.
+  If it crashes or can't connect, the board restarts into the previous
+  version by itself. Setup → Firmware shows which slot is running and
+  whether it's confirmed.
+- Files from other projects (for example the test program) are refused,
+  as is anything that isn't a valid firmware image. The upload needs an
+  `X-Confirm: update` header, which the page and script send, so a web
+  page on another site can't trigger it.
+- Wi-Fi and fixed-address settings are built into the firmware. An
+  update built with a wrong Wi-Fi password can't connect, so it rolls
+  back.
+
+### Troubleshooting without opening the changer
+
+- Setup → **Firmware** shows the version, slot, uptime, the reason for the
+  last restart (power on, crash, watchdog, brownout…), the IP and the
+  Wi-Fi signal strength.
+- Setup → **Recent log** shows the last 8 KB of the board's log. The same
+  is at `http://10.0.0.193/api/log`.
 
 ## First connection to the player (bring-up)
 
@@ -171,30 +220,37 @@ one process only and changes no system setting.
      9000/4500, bit 560, 0-gap 560, 1-gap 1690, end 560.
   3. Use **Try any command** to step through command numbers and watch the
      player. When one works, **Edit** that button and enter the code.
-- **`cdchanger.local` doesn't open** on some Android phones: use the IP
-  from the boot log instead, or give the ESP32 a fixed address in your
-  router.
+- **`cdchanger.local` doesn't open** on some Android phones: use
+  `http://10.0.0.193/` instead.
+- **The page doesn't load at all**: check the board is powered. Then try
+  `http://10.0.0.193/api/info` from a computer. If nothing answers, connect
+  USB and read the boot log (above).
 
 ## Tests
 
 The tests run on the ESP32 itself; there is no desktop C compiler.
-**Disconnect GPIO 4 first**: the tests loop the signal back through the
-internal pull-up.
+**Disconnect GPIO 4 from the player first**: the tests loop the signal
+back through the internal pull-up. If GPIO 4 is still wired, the test
+program detects it and stops without sending anything.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\run_tests.ps1
 ```
 
-This flashes a separate test program, so afterwards run
-`tools\flash.ps1` again to put the remote firmware back. Your album names
-are safe: the test program uses its own flash area.
+This flashes a separate test program over USB, so afterwards run
+`tools\flash.ps1` to put the remote firmware back. Your album names are
+safe: the test program's flash area doesn't include the names. It does
+overwrite the second firmware slot, which `flash.ps1` handles.
 
 API smoke test against a running board (it restores your settings when
 it finishes):
 
 ```powershell
-python tools\api_smoke.py cdchanger.local
+python tools\api_smoke.py 10.0.0.193 --no-send
 ```
+
+`--no-send` skips the checks that send real commands (disc 2, PLAY), for
+when the board is wired to the player. Leave it off on a bench board.
 
 ## Layout
 
@@ -203,7 +259,7 @@ python tools\api_smoke.py cdchanger.local
 | `components/changer/` | NEC frames, key table, settings (NVS/JSON), SR line driver (RMT), command task |
 | `main/` | Wi-Fi, mDNS, HTTP API (`web.c`), the page (`web/index.html`) |
 | `test/` | On-board Unity tests |
-| `tools/` | flash, menuconfig, test runner, boot log, API smoke test |
+| `tools/` | flash (USB), ota (Wi-Fi), menuconfig, test runner, boot log, API smoke test |
 
 ## API
 
@@ -217,3 +273,6 @@ python tools\api_smoke.py cdchanger.local
 | GET / PUT | `/api/settings` | partial JSON | all-or-nothing validation |
 | GET | `/api/backup` | | download |
 | POST | `/api/restore` | backup JSON | |
+| GET | `/api/info` | | version, slot and its state, uptime, last restart reason, IP, signal, heap |
+| GET | `/api/log` | | recent log as text |
+| POST | `/api/ota` | firmware `.bin` | needs header `X-Confirm: update`; restarts into it |

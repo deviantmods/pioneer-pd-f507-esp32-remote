@@ -363,3 +363,21 @@ standby), PLAY, PAUSE, STOP, NEXT, PREV and disc selection from the slot
 list. This confirms address 0xA2, the command table in §3.2, the NEC frame
 format, and the line polarity read from the schematic in §3.1 (idle high,
 active low).
+
+## 12. Addendum (2026-12-06): fixed address, Wi-Fi updates, remote log
+
+- Fixed IPv4 address from menuconfig (`CDC_STATIC_IP*`, default
+  10.0.0.193 / gateway 10.0.0.1 / 255.255.255.0); falls back to DHCP if the
+  configured values are invalid.
+- Flash layout: nvs 0x9000 (unchanged, so names survive), otadata 0x19000,
+  phy 0x1B000, ota_0 0x20000 and ota_1 0x200000 (0x1E0000 each). The test
+  app overlaps ota_1; reflash over USB after running tests.
+- `POST /api/ota` (raw .bin, header `X-Confirm: update`) streams into the
+  idle slot, rejects other projects and invalid images, then restarts.
+  `tools/ota.ps1` builds and uploads; Setup has an upload button.
+- Rollback: bootloader rollback enabled; a new image is confirmed when it
+  gets an IP address, otherwise it restarts after 90 s and the bootloader
+  returns to the previous image. Verified on the device: a build with no
+  Wi-Fi rolled back in 94 s.
+- `GET /api/info` (version, slot and state, uptime, reset reason, IP,
+  RSSI, heap) and `GET /api/log` (last 8 KB of log via an esp_log hook).

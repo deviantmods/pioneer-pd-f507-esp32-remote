@@ -5,6 +5,13 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_app_desc.h"
+#include "esp_app_format.h"
+#include "esp_netif.h"
+#include "esp_ota_ops.h"
+#include "esp_wifi.h"
+#include "config.h"
+#include "logbuf.h"
 #include "control.h"
 #include "settings.h"
 #include "sr_line.h"
@@ -280,6 +287,183 @@ static esp_err_t h_restore(httpd_req_t *req)
     return update_settings(req, true);
 }
 
+/* ---------------- firmware info, log, and over-the-air update ---------------- */
+
+static const char *reset_reason_name(esp_reset_reason_t r)
+{
+    switch (r) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_SW: return "software restart";
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_BROWNOUT: return "brownout (power dip)";
+    case ESP_RST_EXT: return "reset pin";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    default: return "other";
+    }
+}
+
+static const char *ota_state_name(const esp_partition_t *p)
+{
+    esp_ota_img_states_t st;
+    if (!p || esp_ota_get_state_partition(p, &st) != ESP_OK) return "unknown";
+    switch (st) {
+    case ESP_OTA_IMG_VALID: return "confirmed";
+    case ESP_OTA_IMG_PENDING_VERIFY: return "pending (rolls back unless it reaches the network)";
+    case ESP_OTA_IMG_NEW: return "new";
+    case ESP_OTA_IMG_UNDEFINED: return "installed over USB";
+    default: return "other";
+    }
+}
+
+static esp_err_t h_info(httpd_req_t *req)
+{
+    const esp_app_desc_t *app = esp_app_get_description();
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "project", app->project_name);
+    cJSON_AddStringToObject(o, "version", app->version);
+    cJSON_AddStringToObject(o, "built", app->date);
+    cJSON_AddStringToObject(o, "built_time", app->time);
+    cJSON_AddStringToObject(o, "slot", run ? run->label : "?");
+    cJSON_AddStringToObject(o, "slot_state", ota_state_name(run));
+    cJSON_AddNumberToObject(o, "uptime_s", (double)(esp_timer_get_time() / 1000000));
+    cJSON_AddStringToObject(o, "reset_reason", reset_reason_name(esp_reset_reason()));
+    cJSON_AddNumberToObject(o, "free_heap", esp_get_free_heap_size());
+    cJSON_AddNumberToObject(o, "min_free_heap", esp_get_minimum_free_heap_size());
+    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t ip;
+    if (netif && esp_netif_get_ip_info(netif, &ip) == ESP_OK) {
+        char s[16];
+        snprintf(s, sizeof s, IPSTR, IP2STR(&ip.ip));
+        cJSON_AddStringToObject(o, "ip", s);
+    }
+    cJSON_AddBoolToObject(o, "fixed_ip",
+#if CONFIG_CDC_STATIC_IP
+                          true
+#else
+                          false
+#endif
+    );
+    wifi_ap_record_t ap;
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) cJSON_AddNumberToObject(o, "rssi_dbm", ap.rssi);
+    return send_cjson(req, "200 OK", o);
+}
+
+static esp_err_t h_log(httpd_req_t *req)
+{
+    char *buf = malloc(LOG_BUFFER_BYTES + 1);
+    if (!buf) return send_error(req, "500 Internal Server Error", "out of memory");
+    size_t n = logbuf_read(buf, LOG_BUFFER_BYTES + 1);
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t r = httpd_resp_send(req, buf, n);
+    free(buf);
+    return r;
+}
+
+static void restart_cb(void *arg)
+{
+    esp_restart();
+}
+
+static void drain(httpd_req_t *req, size_t remaining)
+{
+    char sink[256];
+    while (remaining > 0) {
+        int r = httpd_req_recv(req, sink, remaining < sizeof sink ? remaining : sizeof sink);
+        if (r <= 0 && r != HTTPD_SOCK_ERR_TIMEOUT) break;
+        if (r > 0) remaining -= r;
+    }
+}
+
+/* POST /api/ota with the raw .bin as the body and header "X-Confirm: update".
+ * The custom header also means a web page on another site can't trigger it
+ * (the browser would need a CORS preflight, which this server never grants). */
+static esp_err_t h_ota(httpd_req_t *req)
+{
+    static bool busy;
+    char confirm[16] = "";
+    if (httpd_req_get_hdr_value_str(req, "X-Confirm", confirm, sizeof confirm) != ESP_OK ||
+        strcmp(confirm, "update") != 0) {
+        drain(req, req->content_len);
+        return send_error(req, HTTPD_400, "missing X-Confirm: update header");
+    }
+    const esp_partition_t *next = esp_ota_get_next_update_partition(NULL);
+    if (!next) {
+        drain(req, req->content_len);
+        return send_error(req, "500 Internal Server Error", "no update slot (flash layout has no OTA partitions)");
+    }
+    if (req->content_len == 0 || req->content_len > next->size) {
+        drain(req, req->content_len);
+        return send_error(req, req->content_len ? "413 Payload Too Large" : HTTPD_400, "bad firmware size");
+    }
+    if (busy) {
+        drain(req, req->content_len);
+        return send_error(req, "409 Conflict", "an update is already in progress");
+    }
+    busy = true;
+
+    const size_t header_len = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t);
+    char *buf = malloc(4096);
+    esp_ota_handle_t h = 0;
+    esp_err_t err = buf ? esp_ota_begin(next, OTA_WITH_SEQUENTIAL_WRITES, &h) : ESP_ERR_NO_MEM;
+    size_t remaining = req->content_len, received = 0;
+    const char *problem = NULL;
+    int timeouts = 0;
+    ESP_LOGI(TAG, "OTA: receiving %u bytes into %s", (unsigned)remaining, next->label);
+
+    while (err == ESP_OK && remaining > 0) {
+        int r = httpd_req_recv(req, buf, remaining < 4096 ? remaining : 4096);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 5) continue;
+        if (r <= 0) {
+            problem = "upload interrupted";
+            err = ESP_FAIL;
+            break;
+        }
+        if (received == 0 && (size_t)r >= header_len) {
+            /* refuse other projects (e.g. the test program) before writing anything */
+            const esp_app_desc_t *d = (const esp_app_desc_t *)(buf + sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t));
+            if (d->magic_word != ESP_APP_DESC_MAGIC_WORD ||
+                strncmp(d->project_name, esp_app_get_description()->project_name, sizeof d->project_name) != 0) {
+                problem = "not a cdchanger firmware file";
+                err = ESP_ERR_INVALID_ARG;
+                break;
+            }
+            ESP_LOGI(TAG, "OTA: new version %s", d->version);
+        }
+        err = esp_ota_write(h, buf, r);
+        if (err != ESP_OK) problem = "write failed";
+        received += r;
+        remaining -= r;
+    }
+    if (remaining > 0) drain(req, remaining);
+    if (err == ESP_OK) {
+        err = esp_ota_end(h);
+        h = 0;
+        if (err == ESP_ERR_OTA_VALIDATE_FAILED) problem = "firmware image failed verification";
+        else if (err != ESP_OK) problem = "couldn't finish the update";
+    }
+    if (h) esp_ota_abort(h);
+    if (err == ESP_OK && (err = esp_ota_set_boot_partition(next)) != ESP_OK) problem = "couldn't switch to the new firmware";
+    free(buf);
+    busy = false;
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "OTA failed: %s (%s)", problem ? problem : "error", esp_err_to_name(err));
+        return send_error(req, HTTPD_400, problem ? problem : "update failed");
+    }
+    ESP_LOGI(TAG, "OTA: done; restarting into %s", next->label);
+    send_json(req, "200 OK", "{\"ok\":true,\"restarting\":true}");
+    static esp_timer_handle_t t;
+    esp_timer_create_args_t ta = {.callback = restart_cb, .name = "ota_restart"};
+    if (!t) esp_timer_create(&ta, &t);
+    esp_timer_start_once(t, 1000 * 1000); /* let the response reach the browser first */
+    return ESP_OK;
+}
+
 esp_err_t web_start(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
@@ -303,6 +487,9 @@ esp_err_t web_start(void)
         {.uri = "/api/settings", .method = HTTP_PUT, .handler = h_settings_put},
         {.uri = "/api/backup", .method = HTTP_GET, .handler = h_backup},
         {.uri = "/api/restore", .method = HTTP_POST, .handler = h_restore},
+        {.uri = "/api/info", .method = HTTP_GET, .handler = h_info},
+        {.uri = "/api/log", .method = HTTP_GET, .handler = h_log},
+        {.uri = "/api/ota", .method = HTTP_POST, .handler = h_ota},
     };
     for (size_t i = 0; i < sizeof routes / sizeof routes[0]; i++) httpd_register_uri_handler(srv, &routes[i]);
     ESP_LOGI(TAG, "HTTP server started");

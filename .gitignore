@@ -11,3 +11,4 @@ __pycache__/
 test/build-flash.log
 build-check/
 build-flash.log
+build-ota.log

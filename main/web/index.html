@@ -139,6 +139,24 @@
       <input type="file" id="restoreFile" accept="application/json,.json" hidden>
     </div>
   </section>
+
+  <section>
+    <h2>Firmware</h2>
+    <div class="status" id="fwInfo">Loading…</div>
+    <p class="hint">Update over Wi-Fi with a <code>cdchanger.bin</code> file. If the new version can't get back onto Wi-Fi within 90 seconds, the board switches back to this one by itself.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="btn primary" id="otaBtn">Update firmware…</button>
+      <input type="file" id="otaFile" accept=".bin,application/octet-stream" hidden>
+      <span class="status" id="otaStatus" role="status" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Recent log</h2>
+    <p class="hint">What the board has been doing, for troubleshooting.</p>
+    <div style="display:flex;gap:8px"><button class="btn" id="logBtn">Show log</button></div>
+    <pre id="logText" hidden style="max-height:50vh;overflow:auto;white-space:pre-wrap;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0 0"></pre>
+  </section>
 </main>
 
 <nav class="transport" id="transport" aria-label="Playback">
@@ -376,6 +394,92 @@ $("restoreFile").onchange = async (e) => {
   } catch {}
 };
 
+/* ---------- firmware: info, update, log ---------- */
+function fmtUptime(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + "d " : "") + (d || h ? h + "h " : "") + m + "m";
+}
+
+async function loadInfo() {
+  const box = $("fwInfo");
+  try {
+    const i = await (await fetch("/api/info", { cache: "no-store" })).json();
+    box.textContent = "";
+    const line = (label, value) => box.append(el("div", {}, el("b", {}, label + ": "), String(value)));
+    line("Version", `${i.version} (built ${i.built} ${i.built_time})`);
+    line("Running from", `${i.slot}, ${i.slot_state}`);
+    line("Up for", `${fmtUptime(i.uptime_s)} · last restart: ${i.reset_reason}`);
+    line("Network", `${i.ip || "?"}${i.fixed_ip ? " (fixed)" : ""}` + (i.rssi_dbm !== undefined ? ` · signal ${i.rssi_dbm} dBm` : ""));
+    return i;
+  } catch {
+    box.textContent = "Couldn't read firmware info.";
+    return null;
+  }
+}
+
+function uploadFirmware(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/ota");
+    x.setRequestHeader("X-Confirm", "update");
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    x.onload = () => {
+      let msg = "";
+      try { msg = JSON.parse(x.responseText).error || ""; } catch {}
+      x.status === 200 ? resolve() : reject(new Error(msg || "Update failed (" + x.status + ")"));
+    };
+    x.onerror = () => reject(new Error("Upload interrupted"));
+    x.send(file);
+  });
+}
+
+$("otaBtn").onclick = () => $("otaFile").click();
+$("otaFile").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  const before = await loadInfo();
+  if (!confirm(`Install ${f.name} (${Math.round(f.size / 1024)} KB)?\n\nThe changer remote restarts and is unavailable for about 20 seconds.`)) return;
+  const st = $("otaStatus"), btn = $("otaBtn");
+  btn.disabled = true;
+  try {
+    await uploadFirmware(f, (p) => { st.textContent = `Uploading… ${Math.round(p * 100)}%`; });
+    st.textContent = "Installed. Restarting…";
+    for (let t = 0; t < 60; t++) {           /* up to ~2 minutes */
+      await new Promise((r) => setTimeout(r, 2000));
+      try {
+        const i = await (await fetch("/api/info", { cache: "no-store" })).json();
+        if (before && i.uptime_s < 120 && i.slot !== before.slot) {
+          st.textContent = `Updated: now running ${i.version}.`;
+          await loadInfo();
+          return;
+        }
+        if (before && i.slot === before.slot && i.uptime_s < 120) {
+          st.textContent = "The new firmware didn't start properly, so the board went back to the previous version.";
+          await loadInfo();
+          return;
+        }
+      } catch {}
+    }
+    st.textContent = "The board hasn't come back yet. Check it's powered, then reload this page.";
+  } catch (err) {
+    st.textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$("logBtn").onclick = async () => {
+  const pre = $("logText");
+  try {
+    pre.textContent = await (await fetch("/api/log", { cache: "no-store" })).text() || "(empty)";
+    pre.hidden = false;
+    pre.scrollTop = pre.scrollHeight;
+    $("logBtn").textContent = "Refresh log";
+  } catch { toast("Couldn't read the log"); }
+};
+
 /* ---------- views & polling ---------- */
 function show(setup) {
   $("mainView").hidden = setup;
@@ -385,7 +489,7 @@ function show(setup) {
   $("power").hidden = setup;
   $("toMain").hidden = !setup;
   $("title").textContent = setup ? "Setup" : "CD Changer";
-  if (setup) loadSettings().then(() => { renderKeys(); renderLine(); });
+  if (setup) { loadSettings().then(() => { renderKeys(); renderLine(); }); loadInfo(); }
   window.scrollTo(0, 0);
 }
 $("toSetup").onclick = () => { history.pushState({ setup: 1 }, ""); show(true); };
