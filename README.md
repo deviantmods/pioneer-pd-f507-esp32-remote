@@ -7,6 +7,8 @@ its rear **CONTROL OUT** jack. It serves a web page on your Wi-Fi with:
 - tap a slot to load and play that disc;
 - ⏮ ▶ ❚❚ ■ ⏭ transport buttons, and a power button (top right) that
   toggles the player between on and standby;
+- album covers and track lists (from MusicBrainz): tap ♫ on a disc to see
+  its tracks, and tap a track to play it;
 - a setup screen to test each command, change codes, back up names,
   update the firmware over Wi-Fi, and read the board's recent log.
 
@@ -182,6 +184,30 @@ firmware…** on the phone or PC.
   update built with a wrong Wi-Fi password can't connect, so it rolls
   back.
 
+### Album covers and track lists
+
+- Renaming a disc ("Artist - Album") searches MusicBrainz from your phone
+  and shows the matching releases with covers. Tap the one that matches
+  your CD. Editions differ (deluxe, regional, 2-CD), and the track numbers
+  must match the disc in the changer.
+- For a multi-disc release it asks which disc is in the slot, guessing
+  from "disk 1" / "disc 2" in the name.
+- Setup → **Album info → Look up all missing** goes through every named
+  disc without info, one at a time (Skip / Stop).
+- Not on MusicBrainz (many compilations)? Use **Type track list** in the
+  disc's ♫ view. You get no cover then.
+- Tap a track in the ♫ view to play it. If that disc isn't the one last
+  selected, the board chooses the disc, waits for it to load (Setup →
+  *Wait for a disc to load*, default 8 s), then chooses the track
+  (*Track sequence*, default `{digits} TRACK_SET`). If tracks don't start,
+  try a longer wait, or add `PLAY` to the track sequence.
+- The header shows "Disc · track · title (last selected)". Like the disc,
+  it's a best guess: the player doesn't report what it's playing, so it
+  follows taps and ⏮/⏭ but not songs ending by themselves.
+- Covers are loaded by the phone from the Cover Art Archive. The board
+  stores only the track list and release ids, and they're included in
+  the backup file.
+
 ### Troubleshooting without opening the changer
 
 - Setup → **Firmware** shows the version, slot, uptime, the reason for the
@@ -231,7 +257,8 @@ firmware…** on the phone or PC.
 The tests run on the ESP32 itself; there is no desktop C compiler.
 **Disconnect GPIO 4 from the player first**: the tests loop the signal
 back through the internal pull-up. If GPIO 4 is still wired, the test
-program detects it and stops without sending anything.
+program detects it and runs only the tests that don't use the line
+(the line tests are tagged `[hw]`).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\run_tests.ps1
@@ -267,12 +294,15 @@ when the board is wired to the player. Leave it off on a bench board.
 |---|---|---|---|
 | GET | `/api/state` | | names, last disc, busy, line state, codes, last heard |
 | POST | `/api/key` | `{"key":"PLAY"}` | PLAY PAUSE STOP NEXT PREV DISC_SET TRACK_SET DISC_PLUS POWER 0–9 |
-| POST | `/api/disc` | `{"slot":14}` | 409 if busy, 400 if out of range |
+| POST | `/api/disc` | `{"slot":14}` or `{"slot":14,"track":3}` | 409 if busy, 400 if out of range |
 | POST | `/api/raw` | `{"addr":162,"cmd":23}` | any NEC command |
 | PUT | `/api/slot/14` | `{"name":"Kind of Blue"}` | |
 | GET / PUT | `/api/settings` | partial JSON | all-or-nothing validation |
 | GET | `/api/backup` | | download |
 | POST | `/api/restore` | backup JSON | |
+| POST | `/api/track` | `{"track":7}` | track on the current disc |
+| GET | `/api/albums` | | `{"9":{"mbid":…,"rg":…,"n":12}}` for discs with info |
+| GET / PUT / DELETE | `/api/album/9` | `{"mbid","rg","tracks":[{"t","s"}]}` | up to 60 tracks, titles ≤ 80 bytes |
 | GET | `/api/info` | | version, slot and its state, uptime, last restart reason, IP, signal, heap |
 | GET | `/api/log` | | recent log as text |
 | POST | `/api/ota` | firmware `.bin` | needs header `X-Confirm: update`; restarts into it |

@@ -208,3 +208,17 @@ TEST_CASE("settings_restore_accepts_own_backup", "[settings]")
     free(s);
     free(t);
 }
+
+TEST_CASE("settings_track_defaults_and_validation", "[settings]")
+{
+    settings_t *s = malloc(sizeof *s);
+    settings_defaults(s);
+    TEST_ASSERT_EQUAL_STRING("{digits} TRACK_SET", s->track_template);
+    TEST_ASSERT_EQUAL(8000, s->disc_load_ms);
+    TEST_ASSERT_EQUAL(ESP_OK, settings_from_json("{\"track_template\":\"{digits} TRACK_SET PLAY\",\"disc_load_ms\":0}", s));
+    TEST_ASSERT_EQUAL_STRING("{digits} TRACK_SET PLAY", s->track_template);
+    TEST_ASSERT_EQUAL(0, s->disc_load_ms);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, settings_from_json("{\"track_template\":\"{digits} NOPE\"}", s));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, settings_from_json("{\"disc_load_ms\":30001}", s));
+    free(s);
+}

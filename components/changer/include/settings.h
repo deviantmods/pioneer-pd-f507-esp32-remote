@@ -3,6 +3,7 @@
  * Stored in NVS as the same JSON used for backup/restore. */
 #include <stdbool.h>
 #include <stdint.h>
+#include "cJSON.h"
 #include "esp_err.h"
 #include "keys.h"
 #include "nec.h"
@@ -19,6 +20,8 @@ typedef struct {
     uint8_t repeat;                            /* 1..4, default 2 */
     uint16_t key_gap_ms;                       /* 20..2000, default 150 */
     char disc_template[64];                    /* default "{digits} DISC_SET" */
+    char track_template[64];                   /* default "{digits} TRACK_SET" */
+    uint16_t disc_load_ms;                     /* wait after choosing a disc before choosing a track; 0..30000, default 8000 */
 } settings_t;
 
 void settings_defaults(settings_t *s);
@@ -39,6 +42,7 @@ esp_err_t settings_from_json(const char *json, settings_t *s);
  * array; applied onto defaults (fields absent from the file are reset).
  * All-or-nothing like settings_from_json. */
 esp_err_t settings_restore_json(const char *json, settings_t *s);
+esp_err_t settings_restore_obj(const cJSON *root, settings_t *s); /* same, already parsed */
 
 /* NVS-backed global instance. */
 esp_err_t settings_init(void);     /* nvs_flash_init (erase+retry if needed), load or defaults, mutex */

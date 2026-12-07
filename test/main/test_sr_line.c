@@ -9,13 +9,13 @@
 
 static uint16_t frame[NEC_FRAME_LEN];
 
-TEST_CASE("sr_idle_level_high", "[sr]")
+TEST_CASE("sr_idle_level_high", "[sr][hw]")
 {
     test_line_init();
     TEST_ASSERT_TRUE(sr_line_level_high());
 }
 
-TEST_CASE("sr_loopback_play", "[sr]")
+TEST_CASE("sr_loopback_play", "[sr][hw]")
 {
     test_line_init();
     test_drain_frames();
@@ -28,7 +28,7 @@ TEST_CASE("sr_loopback_play", "[sr]")
     TEST_ASSERT_EQUAL_HEX8(0x17, f.cmd);
 }
 
-TEST_CASE("sr_loopback_repeat_2", "[sr]")
+TEST_CASE("sr_loopback_repeat_2", "[sr][hw]")
 {
     test_line_init();
     test_drain_frames();
@@ -41,7 +41,7 @@ TEST_CASE("sr_loopback_repeat_2", "[sr]")
     TEST_ASSERT_EQUAL_HEX8(0x41, f.cmd);
 }
 
-TEST_CASE("sr_last_heard_updates", "[sr]")
+TEST_CASE("sr_last_heard_updates", "[sr][hw]")
 {
     test_line_init();
     nec_encode(&NEC_TIMING_DEFAULT, 0xA2, 0x16, frame, NEC_FRAME_LEN);
@@ -54,7 +54,7 @@ TEST_CASE("sr_last_heard_updates", "[sr]")
     test_drain_frames();
 }
 
-TEST_CASE("sr_send_times_out_when_line_low", "[sr]")
+TEST_CASE("sr_send_times_out_when_line_low", "[sr][hw]")
 {
     test_line_init();
     gpio_set_pull_mode(4, GPIO_PULLDOWN_ONLY);
@@ -70,7 +70,7 @@ TEST_CASE("sr_send_times_out_when_line_low", "[sr]")
     TEST_ASSERT_INT_WITHIN(200, 1100, ms);
 }
 
-TEST_CASE("sr_ignores_own_tx", "[sr]")
+TEST_CASE("sr_ignores_own_tx", "[sr][hw]")
 {
     test_line_init();
     test_drain_frames();
@@ -98,7 +98,7 @@ static bool cap_done(rmt_channel_handle_t ch, const rmt_rx_done_event_data_t *e,
     return w == pdTRUE;
 }
 
-TEST_CASE("sr_npn_mode_inverts_and_is_send_only", "[sr]")
+TEST_CASE("sr_npn_mode_inverts_and_is_send_only", "[sr][hw]")
 {
     test_line_init();
     TEST_ASSERT_EQUAL(ESP_OK, sr_line_deinit());
@@ -153,7 +153,7 @@ TEST_CASE("sr_npn_mode_inverts_and_is_send_only", "[sr]")
     TEST_ASSERT_FALSE(heard); /* send-only: nothing is ever heard */
 }
 
-TEST_CASE("sr_default_mode_still_works_after_reinit", "[sr]")
+TEST_CASE("sr_default_mode_still_works_after_reinit", "[sr][hw]")
 {
     test_line_init();
     test_drain_frames();

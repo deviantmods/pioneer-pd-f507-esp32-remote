@@ -39,7 +39,7 @@ static void wait_idle(void)
     test_drain_frames();
 }
 
-TEST_CASE("control_disc_14_sequence", "[control]")
+TEST_CASE("control_disc_14_sequence", "[control][hw]")
 {
     test_control_init();
     wait_idle();
@@ -54,7 +54,7 @@ TEST_CASE("control_disc_14_sequence", "[control]")
     TEST_ASSERT_EQUAL(ESP_OK, control_last_result());
 }
 
-TEST_CASE("control_rejects_while_busy", "[control]")
+TEST_CASE("control_rejects_while_busy", "[control][hw]")
 {
     test_control_init();
     wait_idle();
@@ -66,7 +66,7 @@ TEST_CASE("control_rejects_while_busy", "[control]")
     test_drain_frames();
 }
 
-TEST_CASE("control_disc_out_of_range", "[control]")
+TEST_CASE("control_disc_out_of_range", "[control][hw]")
 {
     test_control_init();
     wait_idle();
@@ -74,7 +74,7 @@ TEST_CASE("control_disc_out_of_range", "[control]")
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, control_disc(26));
 }
 
-TEST_CASE("control_tracks_heard_disc", "[control]")
+TEST_CASE("control_tracks_heard_disc", "[control][hw]")
 {
     static uint16_t fr[NEC_FRAME_LEN];
     test_control_init();
@@ -89,7 +89,7 @@ TEST_CASE("control_tracks_heard_disc", "[control]")
     test_drain_frames();
 }
 
-TEST_CASE("control_override_used", "[control]")
+TEST_CASE("control_override_used", "[control][hw]")
 {
     test_control_init();
     wait_idle();
@@ -106,7 +106,7 @@ TEST_CASE("control_override_used", "[control]")
     TEST_ASSERT_EQUAL_HEX8(0x55, c[0]);
 }
 
-TEST_CASE("control_raw_sends", "[control]")
+TEST_CASE("control_raw_sends", "[control][hw]")
 {
     test_control_init();
     wait_idle();
@@ -118,7 +118,7 @@ TEST_CASE("control_raw_sends", "[control]")
     test_drain_frames();
 }
 
-TEST_CASE("control_busy_reflects_job", "[control]")
+TEST_CASE("control_busy_reflects_job", "[control][hw]")
 {
     test_control_init();
     wait_idle();

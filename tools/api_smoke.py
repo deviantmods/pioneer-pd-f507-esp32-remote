@@ -135,6 +135,77 @@ try:
         st, _, _ = call("POST", "/api/restore", raw=junk)
         check(f"restore {junk.decode()} -> 400", st == 400, st)
 
+    # ---- album info (track lists, cover ids) ----
+    st, body, _ = call("GET", "/api/albums")
+    check("albums summary 200", st == 200 and isinstance(json.loads(body), dict), (st, body[:80]))
+    mbid = "4c8d2d4e-7a6b-4f0e-9a0d-1c2b3a4d5e6f"
+    good = {"mbid": mbid, "rg": "", "tracks": [{"t": "Intro", "s": 61}, {"t": "Work It", "s": 263}]}
+    st, body, _ = call("PUT", "/api/album/25", good)
+    check("album PUT 200", st == 200, (st, body))
+    st, body, _ = call("GET", "/api/album/25")
+    check("album GET returns it", st == 200 and json.loads(body) == good, (st, body[:120]))
+    st, body, _ = call("GET", "/api/albums")
+    check("summary lists slot 25 with 2 tracks", json.loads(body).get("25", {}).get("n") == 2, body[:120])
+    long_title = "é" * 50  # 100 bytes of UTF-8
+    st, _, _ = call("PUT", "/api/album/25", {"mbid": "", "rg": "", "tracks": [{"t": long_title, "s": 0}]})
+    t = json.loads(call("GET", "/api/album/25")[1])["tracks"][0]["t"]
+    check("long title truncated to <=80 bytes on a character boundary",
+          st == 200 and len(t.encode()) <= 80 and t == "é" * (len(t)), (st, len(t.encode())))
+    bad_albums = {
+        "tracks not a list": {"mbid": "", "rg": "", "tracks": "x"},
+        "61 tracks": {"mbid": "", "rg": "", "tracks": [{"t": "a", "s": 1}] * 61},
+        "bad mbid": {"mbid": "xyz", "rg": "", "tracks": []},
+        "negative length": {"mbid": "", "rg": "", "tracks": [{"t": "a", "s": -1}]},
+        "title not text": {"mbid": "", "rg": "", "tracks": [{"t": 5, "s": 1}]},
+    }
+    for what, alb in bad_albums.items():
+        st, _, _ = call("PUT", "/api/album/25", alb)
+        check(f"album with {what} -> 400", st == 400, st)
+    st, _, _ = call("PUT", "/api/album/26", good)
+    check("album for slot 26 -> 400", st == 400, st)
+    st, _, _ = call("PUT", "/api/album/25", raw=b"{")
+    check("album bad json -> 400", st == 400, st)
+    st, _, _ = call("DELETE", "/api/album/25")
+    check("album DELETE 200", st == 200, st)
+    st, _, _ = call("GET", "/api/album/25")
+    check("album GET after delete -> 404", st == 404, st)
+
+    # ---- track selection settings and validation (nothing is sent) ----
+    st, body, _ = call("GET", "/api/settings")
+    s = json.loads(body)
+    check("track_template default", s.get("track_template") == "{digits} TRACK_SET", s.get("track_template"))
+    check("disc_load_ms default 8000", s.get("disc_load_ms") == 8000, s.get("disc_load_ms"))
+    st, _, _ = call("PUT", "/api/settings", {"track_template": "{digits} NOPE"})
+    check("bad track_template -> 400", st == 400, st)
+    st, _, _ = call("PUT", "/api/settings", {"disc_load_ms": 40000})
+    check("disc_load_ms 40000 -> 400", st == 400, st)
+    check("state has last_track", "last_track" in json.loads(call("GET", "/api/state")[1]))
+    for tr in (0, 100):
+        st, _, _ = call("POST", "/api/track", {"track": tr})
+        check(f"track {tr} -> 400", st == 400, st)
+    st, _, _ = call("POST", "/api/disc", {"slot": 5, "track": 0})
+    check("disc 5 track 0 -> 400", st == 400, st)
+
+    # ---- backup / restore carry album info ----
+    call("PUT", "/api/album/24", good)
+    st, body, _ = call("GET", "/api/backup")
+    bk = json.loads(body)
+    check("backup includes albums", bk.get("albums", {}).get("24") == good, str(bk.get("albums"))[:120])
+    broken = dict(bk, albums={"24": {"mbid": "nope", "rg": "", "tracks": []}})
+    st, _, _ = call("POST", "/api/restore", raw=json.dumps(broken).encode())
+    check("restore with a bad album -> 400", st == 400, st)
+    check("album untouched after rejected restore", json.loads(call("GET", "/api/album/24")[1]) == good)
+    no_albums = dict(bk, albums={})
+    st, _, _ = call("POST", "/api/restore", raw=json.dumps(no_albums).encode())
+    check("restore with no albums clears them", st == 200 and call("GET", "/api/album/24")[0] == 404, st)
+    call("DELETE", "/api/album/24")
+
+    if SEND:
+        wait_idle()
+        st, _, _ = call("POST", "/api/track", {"track": 2})
+        check("track 2 202", st == 202, st)
+        wait_idle()
+
     # bad slot URLs must not leak memory
     time.sleep(0.5)
     heap0 = json.loads(call("GET", "/api/state")[1])["free_heap"]
@@ -143,8 +214,10 @@ try:
     time.sleep(0.5)
     heap1 = json.loads(call("GET", "/api/state")[1])["free_heap"]
     check("no leak on bad slot URL (<8 KB drop over 30 requests)", heap0 - heap1 < 8192, f"{heap0} -> {heap1}")
-    st, _, _ = call("POST", "/api/restore", raw=b"x" * 9000)
-    check("oversized body -> 413", st == 413, st)
+    st, _, _ = call("PUT", "/api/settings", raw=b"x" * 9000)
+    check("oversized settings body -> 413", st == 413, st)
+    st, _, _ = call("POST", "/api/restore", raw=b"x" * 50000)
+    check("oversized restore body (>48 KB) -> 413", st == 413, st)
 finally:
     st, _, _ = call("POST", "/api/restore", raw=original.encode())
     check("restore original 200", st == 200, st)

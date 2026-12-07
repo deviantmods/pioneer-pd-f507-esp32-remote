@@ -12,12 +12,15 @@
 #include "esp_wifi.h"
 #include "config.h"
 #include "logbuf.h"
+#include "albums.h"
 #include "control.h"
 #include "settings.h"
 #include "sr_line.h"
 #include "web.h"
 
 #define MAX_BODY 8192
+#define MAX_ALBUM_BODY 12288
+#define MAX_RESTORE_BODY 49152
 
 static const char *TAG = "web";
 
@@ -50,10 +53,10 @@ static esp_err_t send_error(httpd_req_t *req, const char *status, const char *ms
 
 /* Reads the request body into a malloc'd NUL-terminated string.
  * On failure the response has already been sent and NULL is returned. */
-static char *read_body(httpd_req_t *req)
+static char *read_body(httpd_req_t *req, size_t max)
 {
     size_t len = req->content_len;
-    if (len > MAX_BODY) {
+    if (len > max) {
         char sink[256];
         while (len > 0) {
             int r = httpd_req_recv(req, sink, len < sizeof sink ? len : sizeof sink);
@@ -83,9 +86,9 @@ static char *read_body(httpd_req_t *req)
 }
 
 /* Parses the body as a JSON object. Sends 400 and returns NULL if it isn't one. */
-static cJSON *read_json(httpd_req_t *req)
+static cJSON *read_json_max(httpd_req_t *req, size_t max)
 {
-    char *body = read_body(req);
+    char *body = read_body(req, max);
     if (!body) return NULL;
     cJSON *j = cJSON_Parse(body);
     free(body);
@@ -95,6 +98,11 @@ static cJSON *read_json(httpd_req_t *req)
         return NULL;
     }
     return j;
+}
+
+static cJSON *read_json(httpd_req_t *req)
+{
+    return read_json_max(req, MAX_BODY);
 }
 
 static bool json_int(const cJSON *o, const char *name, int lo, int hi, int *out)
@@ -158,6 +166,7 @@ static esp_err_t h_state(httpd_req_t *req)
     settings_unlock(false);
 
     cJSON_AddNumberToObject(o, "last_disc", control_last_disc());
+    cJSON_AddNumberToObject(o, "last_track", control_last_track());
     cJSON_AddBoolToObject(o, "busy", control_busy());
     cJSON_AddStringToObject(o, "last_result", result_name(control_last_result()));
     cJSON_AddBoolToObject(o, "can_listen", sr_line_can_listen());
@@ -206,13 +215,81 @@ static esp_err_t h_disc(httpd_req_t *req)
 {
     cJSON *j = read_json(req);
     if (!j) return ESP_OK;
-    int slot;
+    int slot, track = 0;
     bool ok = json_int(j, "slot", -1000, 1000, &slot);
+    bool has_track = cJSON_GetObjectItemCaseSensitive(j, "track") != NULL;
+    bool track_ok = !has_track || json_int(j, "track", 1, 99, &track);
     cJSON_Delete(j);
     if (!ok) return send_error(req, HTTPD_400, "slot must be a number");
-    esp_err_t err = control_disc(slot);
+    if (!track_ok) return send_error(req, HTTPD_400, "track must be 1..99");
+    esp_err_t err = control_disc_track(slot, track);
     if (err == ESP_ERR_INVALID_ARG) return send_error(req, HTTPD_400, "slot out of range");
     return send_submit_result(req, err);
+}
+
+static esp_err_t h_track(httpd_req_t *req)
+{
+    cJSON *j = read_json(req);
+    if (!j) return ESP_OK;
+    int track;
+    bool ok = json_int(j, "track", 1, 99, &track);
+    cJSON_Delete(j);
+    if (!ok) return send_error(req, HTTPD_400, "track must be 1..99");
+    return send_submit_result(req, control_track(track));
+}
+
+/* ---- album info: /api/albums (summary), /api/album/<n> GET|PUT|DELETE ---- */
+
+static int album_slot_from_uri(httpd_req_t *req)
+{
+    const char *p = req->uri + strlen("/api/album/");
+    char *end;
+    long n = strtol(p, &end, 10);
+    if (end == p || (*end && *end != '?')) return 0;
+    settings_t *s = settings_lock();
+    int count = s->slot_count;
+    settings_unlock(false);
+    return (n >= 1 && n <= count) ? (int)n : 0;
+}
+
+static esp_err_t h_albums(httpd_req_t *req)
+{
+    char *j = albums_summary();
+    esp_err_t r = send_json(req, "200 OK", j ? j : "{}");
+    free(j);
+    return r;
+}
+
+static esp_err_t h_album_get(httpd_req_t *req)
+{
+    int slot = album_slot_from_uri(req);
+    if (!slot) return send_error(req, HTTPD_400, "slot out of range");
+    char *j = albums_get(slot);
+    if (!j) return send_error(req, "404 Not Found", "no album info for this slot");
+    esp_err_t r = send_json(req, "200 OK", j);
+    free(j);
+    return r;
+}
+
+static esp_err_t h_album_put(httpd_req_t *req)
+{
+    int slot = album_slot_from_uri(req);
+    char *body = read_body(req, MAX_ALBUM_BODY);
+    if (!body) return ESP_OK;
+    esp_err_t err = slot ? albums_set(slot, body) : ESP_ERR_INVALID_ARG;
+    free(body);
+    if (!slot) return send_error(req, HTTPD_400, "slot out of range");
+    if (err == ESP_ERR_INVALID_ARG) return send_error(req, HTTPD_400, "invalid album info");
+    if (err != ESP_OK) return send_error(req, "500 Internal Server Error", "couldn't save (storage full?)");
+    return send_json(req, "200 OK", "{\"ok\":true}");
+}
+
+static esp_err_t h_album_delete(httpd_req_t *req)
+{
+    int slot = album_slot_from_uri(req);
+    if (!slot) return send_error(req, HTTPD_400, "slot out of range");
+    if (albums_clear(slot) != ESP_OK) return send_error(req, "500 Internal Server Error", "couldn't clear");
+    return send_json(req, "200 OK", "{\"ok\":true}");
 }
 
 static esp_err_t h_slot(httpd_req_t *req)
@@ -221,7 +298,7 @@ static esp_err_t h_slot(httpd_req_t *req)
     char *end;
     long n = strtol(p, &end, 10);
     if (end == p || (*end && *end != '?')) {
-        char *body = read_body(req); /* drain; NULL means a response was already sent */
+        char *body = read_body(req, MAX_BODY); /* drain; NULL means a response was already sent */
         if (!body) return ESP_OK;
         free(body);
         return send_error(req, HTTPD_400, "bad slot number");
@@ -247,6 +324,16 @@ static esp_err_t send_settings(httpd_req_t *req, bool attachment)
     settings_t *s = settings_lock();
     char *json = settings_to_json(s);
     settings_unlock(false);
+    if (attachment && json) { /* the backup also carries the album info */
+        cJSON *root = cJSON_Parse(json);
+        free(json);
+        json = NULL;
+        if (root) {
+            cJSON_AddItemToObject(root, "albums", albums_all());
+            json = cJSON_PrintUnformatted(root);
+            cJSON_Delete(root);
+        }
+    }
     if (attachment) httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"cdchanger-backup.json\"");
     esp_err_t r = send_json(req, "200 OK", json ? json : "{}");
     free(json);
@@ -267,11 +354,27 @@ static esp_err_t h_backup(httpd_req_t *req)
  * from a version-1 backup). Both all-or-nothing. */
 static esp_err_t update_settings(httpd_req_t *req, bool full_restore)
 {
-    char *body = read_body(req);
+    char *body = read_body(req, full_restore ? MAX_RESTORE_BODY : MAX_BODY);
     if (!body) return ESP_OK;
-    settings_t *s = settings_lock();
-    esp_err_t err = full_restore ? settings_restore_json(body, s) : settings_from_json(body, s);
-    settings_unlock(err == ESP_OK);
+    esp_err_t err;
+    if (!full_restore) {
+        settings_t *s = settings_lock();
+        err = settings_from_json(body, s);
+        settings_unlock(err == ESP_OK);
+    } else {
+        cJSON *root = cJSON_Parse(body);
+        settings_t *tmp = malloc(sizeof *tmp);
+        settings_t *s = settings_lock();
+        if (tmp) memcpy(tmp, s, sizeof *tmp);
+        err = tmp ? settings_restore_obj(root, tmp) : ESP_ERR_NO_MEM;
+        /* a backup without "albums" (older) restores to "no album info" */
+        if (err == ESP_OK) err = albums_replace_all(cJSON_GetObjectItemCaseSensitive(root, "albums"));
+        if (err == ESP_OK) memcpy(s, tmp, sizeof *s);
+        settings_unlock(err == ESP_OK);
+        free(tmp);
+        cJSON_Delete(root);
+        if (err != ESP_OK && err != ESP_ERR_INVALID_ARG && err != ESP_ERR_NO_MEM) err = ESP_ERR_INVALID_ARG;
+    }
     free(body);
     if (err != ESP_OK) return send_error(req, HTTPD_400, full_restore ? "not a valid backup file" : "invalid settings");
     return send_json(req, "200 OK", "{\"ok\":true}");
@@ -467,7 +570,7 @@ static esp_err_t h_ota(httpd_req_t *req)
 esp_err_t web_start(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-    cfg.max_uri_handlers = 16;
+    cfg.max_uri_handlers = 24;
     cfg.stack_size = 8192;
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.lru_purge_enable = true;
@@ -482,6 +585,11 @@ esp_err_t web_start(void)
         {.uri = "/api/key", .method = HTTP_POST, .handler = h_key},
         {.uri = "/api/raw", .method = HTTP_POST, .handler = h_raw},
         {.uri = "/api/disc", .method = HTTP_POST, .handler = h_disc},
+        {.uri = "/api/track", .method = HTTP_POST, .handler = h_track},
+        {.uri = "/api/albums", .method = HTTP_GET, .handler = h_albums},
+        {.uri = "/api/album/*", .method = HTTP_GET, .handler = h_album_get},
+        {.uri = "/api/album/*", .method = HTTP_PUT, .handler = h_album_put},
+        {.uri = "/api/album/*", .method = HTTP_DELETE, .handler = h_album_delete},
         {.uri = "/api/slot/*", .method = HTTP_PUT, .handler = h_slot},
         {.uri = "/api/settings", .method = HTTP_GET, .handler = h_settings_get},
         {.uri = "/api/settings", .method = HTTP_PUT, .handler = h_settings_put},

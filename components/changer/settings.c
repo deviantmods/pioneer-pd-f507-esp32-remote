@@ -24,6 +24,8 @@ void settings_defaults(settings_t *s)
     s->repeat = 2;
     s->key_gap_ms = 150;
     strcpy(s->disc_template, "{digits} DISC_SET");
+    strcpy(s->track_template, "{digits} TRACK_SET");
+    s->disc_load_ms = 8000;
 }
 
 void settings_set_name(settings_t *s, int slot, const char *utf8)
@@ -74,6 +76,8 @@ char *settings_to_json(const settings_t *s)
     cJSON_AddNumberToObject(root, "repeat", s->repeat);
     cJSON_AddNumberToObject(root, "key_gap_ms", s->key_gap_ms);
     cJSON_AddStringToObject(root, "disc_template", s->disc_template);
+    cJSON_AddStringToObject(root, "track_template", s->track_template);
+    cJSON_AddNumberToObject(root, "disc_load_ms", s->disc_load_ms);
     char *out = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     return out;
@@ -126,6 +130,18 @@ static bool apply_overrides(const cJSON *ov, settings_t *s)
     return true;
 }
 
+/* A key-sequence template ("{digits} DISC_SET" style). Absent -> true. */
+static bool apply_template(const cJSON *root, const char *name, char *dst, size_t cap)
+{
+    const cJSON *tp = cJSON_GetObjectItemCaseSensitive(root, name);
+    if (!tp) return true;
+    if (!cJSON_IsString(tp) || strlen(tp->valuestring) >= cap) return false;
+    key_id_t buf[8];
+    if (template_expand(tp->valuestring, 25, buf, 8) <= 0) return false;
+    strcpy(dst, tp->valuestring);
+    return true;
+}
+
 static bool apply_json(const cJSON *root, settings_t *s)
 {
     if (!cJSON_IsObject(root)) return false;
@@ -160,13 +176,12 @@ static bool apply_json(const cJSON *root, settings_t *s)
     if (!get_int(root, "key_gap_ms", 20, 2000, &v)) return false;
     s->key_gap_ms = (uint16_t)v;
 
-    const cJSON *tp = cJSON_GetObjectItemCaseSensitive(root, "disc_template");
-    if (tp) {
-        if (!cJSON_IsString(tp) || strlen(tp->valuestring) >= sizeof s->disc_template) return false;
-        key_id_t buf[8];
-        if (template_expand(tp->valuestring, 25, buf, 8) <= 0) return false;
-        strcpy(s->disc_template, tp->valuestring);
-    }
+    v = s->disc_load_ms;
+    if (!get_int(root, "disc_load_ms", 0, 30000, &v)) return false;
+    s->disc_load_ms = (uint16_t)v;
+
+    if (!apply_template(root, "disc_template", s->disc_template, sizeof s->disc_template)) return false;
+    if (!apply_template(root, "track_template", s->track_template, sizeof s->track_template)) return false;
     return true;
 }
 
@@ -187,10 +202,9 @@ esp_err_t settings_from_json(const char *json, settings_t *s)
     return ok ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
 
-esp_err_t settings_restore_json(const char *json, settings_t *s)
+esp_err_t settings_restore_obj(const cJSON *root, settings_t *s)
 {
-    cJSON *root = cJSON_Parse(json);
-    if (!root) return ESP_ERR_INVALID_ARG;
+    if (!cJSON_IsObject(root)) return ESP_ERR_INVALID_ARG;
     const cJSON *ver = cJSON_GetObjectItemCaseSensitive(root, "version");
     const cJSON *names = cJSON_GetObjectItemCaseSensitive(root, "names");
     bool is_backup = cJSON_IsNumber(ver) && ver->valuedouble == 1 && cJSON_IsArray(names);
@@ -202,8 +216,15 @@ esp_err_t settings_restore_json(const char *json, settings_t *s)
         if (ok) memcpy(s, tmp, sizeof *s);
         free(tmp);
     }
-    cJSON_Delete(root);
     return ok ? ESP_OK : ESP_ERR_INVALID_ARG;
+}
+
+esp_err_t settings_restore_json(const char *json, settings_t *s)
+{
+    cJSON *root = cJSON_Parse(json);
+    esp_err_t err = settings_restore_obj(root, s);
+    cJSON_Delete(root);
+    return err;
 }
 
 static esp_err_t load_locked(void)
