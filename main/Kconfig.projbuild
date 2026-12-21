@@ -33,19 +33,19 @@ menu "CD Changer"
 
     config CDC_STATIC_IP
         bool "Use a fixed IP address"
-        default y
+        default n
         help
             Use the fixed address below instead of asking the router (DHCP),
             so the page is always at the same address.
 
     config CDC_STATIC_IP_ADDR
         string "Fixed IP address"
-        default "10.0.0.193"
+        default "192.168.1.50"
         depends on CDC_STATIC_IP
 
     config CDC_STATIC_IP_GATEWAY
         string "Gateway (router) address"
-        default "10.0.0.1"
+        default "192.168.1.1"
         depends on CDC_STATIC_IP
 
     config CDC_STATIC_IP_NETMASK
@@ -55,7 +55,7 @@ menu "CD Changer"
 
     config CDC_STATIC_IP_DNS
         string "DNS server"
-        default "10.0.0.1"
+        default "192.168.1.1"
         depends on CDC_STATIC_IP
 
 endmenu

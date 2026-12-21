@@ -1,6 +1,6 @@
 # Build the firmware and install it over Wi-Fi (no USB needed).
-# Usage: powershell -ExecutionPolicy Bypass -File tools\ota.ps1 [-Board 10.0.0.193] [-NoBuild]
-param([string]$Board = "10.0.0.193", [switch]$NoBuild)
+# Usage: powershell -ExecutionPolicy Bypass -File tools\ota.ps1 [-Board cdchanger.local | 192.168.1.50] [-NoBuild]
+param([string]$Board = "cdchanger.local", [switch]$NoBuild)
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $bin = Join-Path $root "build\cdchanger.bin"

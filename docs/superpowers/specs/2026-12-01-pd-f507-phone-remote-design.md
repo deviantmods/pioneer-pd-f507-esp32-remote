@@ -74,7 +74,7 @@ schematic p.15 and display board p.12–13. Crop saved at
   **demodulated remote signal, idle high (~5 V, weak pull-up), active low**,
   i.e. the same shape as an IR receiver's output. Any device may pull it low
   (wired-OR).
-- The PD-F series remote (see `docs/reference/remote-cu-pd.png`) has digit
+- The PD-F series remote (service manual p.34) has digit
   keys 0–9, DISC SET, TRACK SET, DISC −/+, ⏮ ⏭, ◀◀ ▶▶, ■ ❚❚ ▶, plus
   mode/program keys.
 

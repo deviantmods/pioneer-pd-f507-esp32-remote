@@ -1,7 +1,8 @@
 # CD Changer phone remote (Pioneer PD-F507)
 
 ESP32 firmware that drives a Pioneer PD-F507 file-type CD changer through
-its rear **CONTROL OUT** jack. It serves a web page on your Wi-Fi with:
+its rear **CONTROL** jack, with one NPN transistor. It serves a web page on
+your Wi-Fi with:
 
 - the 25 slots, each with an album name you can edit (✎);
 - tap a slot to load and play that disc;
@@ -12,8 +13,12 @@ its rear **CONTROL OUT** jack. It serves a web page on your Wi-Fi with:
 - a setup screen to test each command, change codes, back up names,
   update the firmware over Wi-Fi, and read the board's recent log.
 
-Open **`http://10.0.0.193/`** on your phone (a fixed address, see below)
-and use "Add to Home Screen" to make it open like an app.
+**New here? Start with the step-by-step [build guide](docs/TUTORIAL.md).**
+This README is the reference: wiring options, scripts, API.
+
+Open the board's address (for example `http://192.168.1.50/`; a fixed
+address is recommended, see below) on your phone and use "Add to Home
+Screen" to make it open like an app.
 `http://cdchanger.local/` also works on computers and iPhones, but many
 Android phones can't open `.local` names.
 
@@ -132,7 +137,7 @@ one process only and changes no system setting.
 
    The credentials are stored only in `sdkconfig`, which git ignores.
 
-2. Build and flash (board on COM11, or pass `-Port COMx`):
+2. Build and flash (the USB port is found automatically, or pass `-Port COMx`):
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File tools\flash.ps1
@@ -141,20 +146,21 @@ one process only and changes no system setting.
 3. Check it in the boot log (USB):
 
    ```powershell
-   C:\Espressif\tools\python\v6.1\venv\Scripts\python.exe tools\boot_log.py COM11 15
+   C:\Espressif\tools\python\v6.1\venv\Scripts\python.exe tools\boot_log.py COMx 15
    ```
 
-   Look for `fixed IP 10.0.0.193` and `got ip: 10.0.0.193`.
+   Look for `got ip: …` (and `fixed IP …` if you set one).
 
 USB is only needed for the first install, or if the board ever stops
 reaching Wi-Fi. After that, use the over-the-air update below.
 
 ### Fixed address
 
-The board uses **10.0.0.193** (gateway 10.0.0.1, netmask 255.255.255.0)
-instead of asking the router, so the page is always at the same address.
-Change it in menuconfig under **CD Changer → Use a fixed IP address**, or
-turn it off there to use DHCP. Your router may still hand 10.0.0.193 to
+Off by default (the router assigns an address). Turn it on in
+menuconfig under **CD Changer → Use a fixed IP address** and enter a free
+address, your router's address as gateway, netmask and DNS. The page is
+then always at the same address, which matters on Android phones that
+can't open `cdchanger.local`. Your router may still hand that address to
 another device one day. To prevent that, also reserve the address in the
 router, or pick one outside the router's DHCP range.
 
@@ -214,7 +220,7 @@ firmware…** on the phone or PC.
   last restart (power on, crash, watchdog, brownout…), the IP and the
   Wi-Fi signal strength.
 - Setup → **Recent log** shows the last 8 KB of the board's log. The same
-  is at `http://10.0.0.193/api/log`.
+  is at `http://<board>/api/log`.
 
 ## First connection to the player (bring-up)
 
@@ -247,9 +253,9 @@ firmware…** on the phone or PC.
   3. Use **Try any command** to step through command numbers and watch the
      player. When one works, **Edit** that button and enter the code.
 - **`cdchanger.local` doesn't open** on some Android phones: use
-  `http://10.0.0.193/` instead.
+  the numeric address instead (set a fixed one, see above).
 - **The page doesn't load at all**: check the board is powered. Then try
-  `http://10.0.0.193/api/info` from a computer. If nothing answers, connect
+  `http://<board>/api/info` from a computer. If nothing answers, connect
   USB and read the boot log (above).
 
 ## Tests
@@ -273,7 +279,7 @@ API smoke test against a running board (it restores your settings when
 it finishes):
 
 ```powershell
-python tools\api_smoke.py 10.0.0.193 --no-send
+python tools\api_smoke.py <board address> --no-send
 ```
 
 `--no-send` skips the checks that send real commands (disc 2, PLAY), for
