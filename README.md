@@ -312,3 +312,8 @@ when the board is wired to the player. Leave it off on a bench board.
 | GET | `/api/info` | | version, slot and its state, uptime, last restart reason, IP, signal, heap |
 | GET | `/api/log` | | recent log as text |
 | POST | `/api/ota` | firmware `.bin` | needs header `X-Confirm: update`; restarts into it |
+
+## License
+
+MIT, see [LICENSE](LICENSE). The cropped schematic in `docs/reference/` is from Pioneer's
+service manual RRV1877 and is included only as a reference for the circuit.
